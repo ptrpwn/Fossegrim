@@ -27,35 +27,38 @@ public sealed class YoutubeSource(IProcessRunner runner, MediaTools tools) : IMe
 	/// A link to a video is one track. Any other link may be a playlist, whose first videos are the tracks. A query that
 	/// is no link is searched for.
 	/// </summary>
-	public async Task<IReadOnlyList<TrackInfo>> ResolveAsync(string query, int maxItems, CancellationToken cancellationToken)
+	public async Task<Resolution> ResolveAsync(string query, int maxItems, CancellationToken cancellationToken)
 	{
 		ArgumentOutOfRangeException.ThrowIfLessThan(maxItems, 1);
 		if (!MediaSources.IsLink(query))
 		{
 			if (string.IsNullOrWhiteSpace(query))
 				throw new MediaException(MediaProblem.NothingFound, "There is nothing to search for.");
-			return EntriesOf(await youtubeDl.Search(query, maxItems, cancellationToken), maxItems);
+			return new Resolution(EntriesOf(await youtubeDl.Search(query, maxItems, cancellationToken), maxItems));
 		}
 		var link = Checked(query);
 		if (!IsVideo(new Uri(link)))
-			return EntriesOf(await youtubeDl.GetPlaylist(link, maxItems, cancellationToken), maxItems);
-		var video = await youtubeDl.GetSingleVideo(link, cancellationToken);
+			return new Resolution(EntriesOf(await youtubeDl.GetPlaylist(link, maxItems, cancellationToken), maxItems));
+		// Takes no longer than without the stream, and the track can start at once.
+		var video = await youtubeDl.GetAudioStream(link, cancellationToken);
 		if (string.IsNullOrWhiteSpace(video.title))
 			throw new MediaException(MediaProblem.NothingFound, "yt-dlp found no title.");
 		var page = video.webpage_url is { } found && Uri.TryCreate(found, UriKind.Absolute, out var foundLink) && Accepts(foundLink)
 			? found
 			: link;
-		return [new TrackInfo(Id, page, video.title, DurationOf(video))];
+		return new Resolution([new TrackInfo(Id, page, video.title, DurationOf(video))], StreamOf(video));
 	}
 
 	public async Task<StreamInfo> GetStreamAsync(TrackInfo track, CancellationToken cancellationToken)
 	{
 		var video = await youtubeDl.GetAudioStream(Checked(track.Link), cancellationToken);
-		if (video.url is not { } found || !Uri.TryCreate(found, UriKind.Absolute, out var url)
-			|| (url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp))
-			throw new MediaException(MediaProblem.NoAudio, "yt-dlp found no audio stream.");
-		return new StreamInfo(url);
+		return StreamOf(video) ?? throw new MediaException(MediaProblem.NoAudio, "yt-dlp found no audio stream.");
 	}
+
+	private static StreamInfo? StreamOf(JsonYtdlDump video) =>
+		Uri.TryCreate(video.url, UriKind.Absolute, out var url) && (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp)
+			? new StreamInfo(url)
+			: null;
 
 	/// <summary>The videos of a search or a playlist that can be played; or the one video, if yt-dlp found one.</summary>
 	private List<TrackInfo> EntriesOf(JsonYtdlDump answer, int maxItems)

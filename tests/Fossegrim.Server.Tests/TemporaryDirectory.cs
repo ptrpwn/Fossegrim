@@ -1,6 +1,6 @@
 namespace Fossegrim.Server.Tests;
 
-/// <summary>A fresh directory of a test, deleted with all in it at the end. The app tests use it as well.</summary>
+/// <summary>A fresh directory of a test, deleted with all in it at the end.</summary>
 internal sealed class TemporaryDirectory : IDisposable
 {
 	private const int Attempts = 10;

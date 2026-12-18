@@ -14,13 +14,16 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Added" xml:space="preserve">
-    <value>Hinzugefügt: {0} ({1}), Platz {2}</value>
+    <value>Hinzugefügt: {0} ({1}), Nummer {2} in der Playlist</value>
   </data>
   <data name="AddedWithoutDuration" xml:space="preserve">
-    <value>Hinzugefügt: {0}, Platz {1}</value>
+    <value>Hinzugefügt: {0}, Nummer {1} in der Playlist</value>
   </data>
   <data name="PlaylistAdded" xml:space="preserve">
     <value>{0} Titel hinzugefügt (max. {1})</value>
+  </data>
+  <data name="PlaysNow" xml:space="preserve">
+    <value>Ich spiele: {0}</value>
   </data>
   <data name="NowPlaying" xml:space="preserve">
     <value>Jetzt läuft: {0}, gewünscht von {1}</value>
@@ -40,14 +43,23 @@
   <data name="NothingPlaying" xml:space="preserve">
     <value>Gerade läuft nichts.</value>
   </data>
-  <data name="QueueEmpty" xml:space="preserve">
-    <value>Die Warteschlange ist leer.</value>
+  <data name="PlaylistEmpty" xml:space="preserve">
+    <value>Die Playlist ist leer. Füg was hinzu: !add &lt;Link oder Suche&gt;</value>
   </data>
-  <data name="QueueHeader" xml:space="preserve">
-    <value>Warteschlange ({0}):</value>
+  <data name="PlayingLine" xml:space="preserve">
+    <value>Jetzt läuft: {0}</value>
   </data>
-  <data name="QueueMore" xml:space="preserve">
-    <value>… und {0} weitere.</value>
+  <data name="PausedLine" xml:space="preserve">
+    <value>Pausiert: {0}</value>
+  </data>
+  <data name="NothingNext" xml:space="preserve">
+    <value>Danach kommt nichts.</value>
+  </data>
+  <data name="Next" xml:space="preserve">
+    <value>Danach ({0}):</value>
+  </data>
+  <data name="NextPage" xml:space="preserve">
+    <value>Mehr: !playlist {0} (von {1})</value>
   </data>
   <data name="Line" xml:space="preserve">
     <value>{0} ({1}), gewünscht von {2}</value>
@@ -55,20 +67,17 @@
   <data name="LineWithoutDuration" xml:space="preserve">
     <value>{0}, gewünscht von {1}</value>
   </data>
-  <data name="Help" xml:space="preserve">
-    <value>Befehle:
-!play &lt;Link oder Suche&gt; – YouTube-Link, Playlist oder ersten Suchtreffer hinzufügen
-!queue – zeigt, was als Nächstes kommt
-!np – zeigt, was gerade läuft
-!skip – überspringt den aktuellen Titel
-!remove &lt;Nummer&gt; – nimmt einen Eintrag raus, Nummer wie bei !queue
-!pause, !resume – anhalten und weiterspielen
-!stop – hört auf, die Warteschlange bleibt
-!volume &lt;0-100&gt; – stellt die Lautstärke ein
-!help – zeigt diese Liste</value>
+  <data name="HistoryHeader" xml:space="preserve">
+    <value>Das lief zuletzt:</value>
   </data>
-  <data name="PlayUsage" xml:space="preserve">
-    <value>So geht's: !play &lt;YouTube-Link oder Suche&gt;</value>
+  <data name="HistoryLine" xml:space="preserve">
+    <value>{0}, gewünscht von {1}</value>
+  </data>
+  <data name="HistoryEmpty" xml:space="preserve">
+    <value>Bisher lief noch nichts.</value>
+  </data>
+  <data name="Found" xml:space="preserve">
+    <value>Das hab ich gefunden. Such aus mit !play 2 oder !add 2:</value>
   </data>
   <data name="Paused" xml:space="preserve">
     <value>Pausiert.</value>
@@ -77,7 +86,7 @@
     <value>Weiter geht's.</value>
   </data>
   <data name="Stopped" xml:space="preserve">
-    <value>Gestoppt.</value>
+    <value>Gestoppt. Weiter mit !play.</value>
   </data>
   <data name="VolumeSet" xml:space="preserve">
     <value>Lautstärke: {0}.</value>
@@ -88,6 +97,114 @@
   <data name="Skipped" xml:space="preserve">
     <value>Übersprungen: {0}.</value>
   </data>
+  <data name="Moved" xml:space="preserve">
+    <value>Verschoben: {0} ist jetzt Nummer {1}.</value>
+  </data>
+  <data name="Shuffled" xml:space="preserve">
+    <value>Die Playlist ist gemischt.</value>
+  </data>
+  <data name="Cleared" xml:space="preserve">
+    <value>Die Playlist ist jetzt leer.</value>
+  </data>
+  <data name="WentTo" xml:space="preserve">
+    <value>Weiter geht's bei {0}.</value>
+  </data>
+  <data name="Repeat.Off" xml:space="preserve">
+    <value>Wiederholen: aus.</value>
+  </data>
+  <data name="Repeat.One" xml:space="preserve">
+    <value>Wiederholen: dieser Titel.</value>
+  </data>
+  <data name="Repeat.All" xml:space="preserve">
+    <value>Wiederholen: die ganze Playlist.</value>
+  </data>
+  <data name="Help" xml:space="preserve">
+    <value>Befehle:
+!play &lt;Link oder Suche&gt; – sofort abspielen
+!add &lt;Link oder Suche&gt; – an die Playlist anhängen
+!playnext &lt;Link oder Suche&gt; – nach diesem Titel spielen
+!search &lt;Wörter&gt; – dann aussuchen: !play 2 oder !add 2
+!playlist – was als Nächstes kommt
+!next, !previous, !jump 3
+!pause, !resume, !stop
+!np – was gerade läuft
+!seek 1:30, !seek +30
+!volume 40, !volume +10
+!repeat off, one oder all
+!remove 3, !move 5 1, !shuffle, !clear
+!history – was zuletzt lief
+!come – ich komme in deinen Channel, !home – ich gehe zurück
+!help play – mehr zu einem Befehl</value>
+  </data>
+  <data name="Usage.play" xml:space="preserve">
+    <value>!play &lt;YouTube-Link oder Suche&gt; spielt es sofort; danach geht die Playlist weiter. Nur !play macht nach !pause oder !stop weiter.</value>
+  </data>
+  <data name="Usage.add" xml:space="preserve">
+    <value>!add &lt;YouTube-Link oder Suche&gt; hängt es an die Playlist an. Ein Link auf eine YouTube-Playlist fügt alle Titel hinzu.</value>
+  </data>
+  <data name="Usage.playnext" xml:space="preserve">
+    <value>!playnext &lt;YouTube-Link oder Suche&gt; spielt es nach dem aktuellen Titel.</value>
+  </data>
+  <data name="Usage.search" xml:space="preserve">
+    <value>!search &lt;Wörter&gt; zeigt, was YouTube findet. Danach nimmt !play 2 oder !add 2 den zweiten Treffer.</value>
+  </data>
+  <data name="Usage.playlist" xml:space="preserve">
+    <value>!playlist zeigt, was läuft und was danach kommt. !playlist 2 zeigt die zweite Seite.</value>
+  </data>
+  <data name="Usage.next" xml:space="preserve">
+    <value>!next spielt den nächsten Titel der Playlist.</value>
+  </data>
+  <data name="Usage.previous" xml:space="preserve">
+    <value>!previous geht zum vorigen Titel zurück. Der aktuelle kommt danach wieder.</value>
+  </data>
+  <data name="Usage.jump" xml:space="preserve">
+    <value>!jump 3 spielt jetzt Nummer 3 der Playlist. !playlist zeigt die Nummern.</value>
+  </data>
+  <data name="Usage.pause" xml:space="preserve">
+    <value>!pause hält den Titel an. Weiter mit !resume.</value>
+  </data>
+  <data name="Usage.resume" xml:space="preserve">
+    <value>!resume macht nach !pause weiter.</value>
+  </data>
+  <data name="Usage.stop" xml:space="preserve">
+    <value>!stop beendet die Musik, die Playlist bleibt. Weiter mit !play.</value>
+  </data>
+  <data name="Usage.np" xml:space="preserve">
+    <value>!np zeigt, was gerade läuft, mit Link.</value>
+  </data>
+  <data name="Usage.seek" xml:space="preserve">
+    <value>!seek 1:30 springt an eine Stelle im Titel. !seek +30 und !seek -10 springen Sekunden vor oder zurück.</value>
+  </data>
+  <data name="Usage.volume" xml:space="preserve">
+    <value>!volume 40 stellt die Lautstärke ein, von 0 bis 100. !volume +10 und !volume -10 ändern sie.</value>
+  </data>
+  <data name="Usage.repeat" xml:space="preserve">
+    <value>!repeat one wiederholt diesen Titel, !repeat all die ganze Playlist, !repeat off nichts.</value>
+  </data>
+  <data name="Usage.remove" xml:space="preserve">
+    <value>!remove 3 nimmt Nummer 3 aus der Playlist. !playlist zeigt die Nummern.</value>
+  </data>
+  <data name="Usage.move" xml:space="preserve">
+    <value>!move 5 1 macht Nummer 5 der Playlist zu Nummer 1.</value>
+  </data>
+  <data name="Usage.shuffle" xml:space="preserve">
+    <value>!shuffle mischt die Playlist.</value>
+  </data>
+  <data name="Usage.clear" xml:space="preserve">
+    <value>!clear leert die Playlist. Der aktuelle Titel läuft weiter.</value>
+  </data>
+  <data name="Usage.history" xml:space="preserve">
+    <value>!history zeigt, was zuletzt lief.</value>
+  </data>
+  <data name="Usage.come" xml:space="preserve">
+    <value>!come holt mich in deinen Channel.</value>
+  </data>
+  <data name="Usage.home" xml:space="preserve">
+    <value>!home schickt mich zurück in meinen Channel.</value>
+  </data>
+  <data name="Usage.help" xml:space="preserve">
+    <value>!help zeigt alle Befehle, !help play mehr zu einem davon.</value>
+  </data>
   <data name="Refusal.LinkNotAllowed" xml:space="preserve">
     <value>Ich spiele nur YouTube-Links ab.</value>
   </data>
@@ -97,23 +214,32 @@
   <data name="Refusal.Forbidden" xml:space="preserve">
     <value>Das darfst du nicht.</value>
   </data>
+  <data name="Refusal.MayOnlyAdd" xml:space="preserve">
+    <value>Du darfst nur an die Playlist anhängen: !add &lt;Link oder Suche&gt;</value>
+  </data>
   <data name="Refusal.NothingPlaying" xml:space="preserve">
     <value>Gerade läuft nichts.</value>
   </data>
   <data name="Refusal.QueueEmpty" xml:space="preserve">
-    <value>Die Warteschlange ist leer.</value>
+    <value>Die Playlist ist leer. Füg was hinzu: !add &lt;Link oder Suche&gt;</value>
+  </data>
+  <data name="Refusal.NoPreviousTrack" xml:space="preserve">
+    <value>Davor lief nichts.</value>
   </data>
   <data name="Refusal.ItemNotFound" xml:space="preserve">
-    <value>Das gibt's in der Warteschlange nicht. !queue zeigt die Nummern.</value>
+    <value>Die Nummer gibt's in der Playlist nicht. !playlist zeigt die Nummern.</value>
   </data>
   <data name="Refusal.InvalidVolume" xml:space="preserve">
     <value>Die Lautstärke geht von 0 bis {0}.</value>
+  </data>
+  <data name="Refusal.InvalidPosition" xml:space="preserve">
+    <value>So eine Stelle hat der Titel nicht.</value>
   </data>
   <data name="Refusal.NotCurrent" xml:space="preserve">
     <value>Der Titel läuft schon nicht mehr.</value>
   </data>
   <data name="Refusal.ChatControlOff" xml:space="preserve">
-    <value>Mich kannst du nur in der App steuern. Im Chat gehen !np, !queue und !help.</value>
+    <value>Mich kannst du nur auf der Webseite steuern. Im Chat gehen !np, !playlist, !history und !help.</value>
   </data>
   <data name="Refusal.NotInChannel" xml:space="preserve">
     <value>Dafür musst du in meinem Channel sein.</value>
@@ -123,6 +249,12 @@
   </data>
   <data name="Refusal.NotConnected" xml:space="preserve">
     <value>Ich bin gerade nicht verbunden.</value>
+  </data>
+  <data name="Refusal.ChannelNotJoined" xml:space="preserve">
+    <value>In den Channel komme ich nicht rein.</value>
+  </data>
+  <data name="Refusal.SearchFailed" xml:space="preserve">
+    <value>Die Suche hat nichts gefunden.</value>
   </data>
   <data name="Refusal.Other" xml:space="preserve">
     <value>Das hat nicht geklappt.</value>

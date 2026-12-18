@@ -42,27 +42,36 @@ internal sealed class ChatTexts : IChatTexts
 			ChatNotice.Added(var track, var position) => track.Duration is { } duration
 				? Text("Added", track.Title, Duration(duration), position)
 				: Text("AddedWithoutDuration", track.Title, position),
+			ChatNotice.PlaysNow(var track) => Text("PlaysNow", Line(track, int.MaxValue)),
 			ChatNotice.PlaylistAdded(var count, var limit) => Text("PlaylistAdded", count, limit),
 			ChatNotice.NowPlaying(var track, var requestedBy) => Text("NowPlaying", track.Title, requestedBy),
 			ChatNotice.Refused(var reason) => Format(reason),
 			ChatNotice.NotFound(var link, var failure) => Text("NotFound", link, Format(failure)),
 			ChatNotice.TrackFailed(var track, var failure) => Text("TrackFailed", track.Title, Format(failure)),
 			ChatNotice.Current(var player) => Format(player),
-			ChatNotice.Queue queue => Format(queue),
+			ChatNotice.Playlist(var view, var page) => Format(view, page),
+			ChatNotice.History(var last) => Format(last),
+			ChatNotice.Found(var tracks) =>
+				Fitting(tracks, track => track.Title, (track, title) => Line(track with { Title = title }, int.MaxValue), Text("Found")),
 			ChatNotice.Help => Text("Help"),
-			ChatNotice.PlayUsage => Text("PlayUsage"),
+			ChatNotice.Usage(var command) => Text($"Usage.{command}"),
 			ChatNotice.Paused => Text("Paused"),
 			ChatNotice.Resumed => Text("Resumed"),
 			ChatNotice.Stopped => Text("Stopped"),
 			ChatNotice.VolumeSet(var volume) => Text("VolumeSet", volume),
 			ChatNotice.Removed(var item) => Text("Removed", NameOf(item)),
 			ChatNotice.Skipped(var item) => Text("Skipped", NameOf(item)),
+			ChatNotice.Moved(var item, var position) => Text("Moved", NameOf(item), position),
+			ChatNotice.Shuffled => Text("Shuffled"),
+			ChatNotice.Cleared => Text("Cleared"),
+			ChatNotice.Repeating(var mode) => Text($"Repeat.{mode}"),
+			ChatNotice.WentTo(var position) => Text("WentTo", Duration(position)),
 			_ => throw new ArgumentOutOfRangeException(nameof(notice), notice, null),
 		};
 
 		/// <summary>
 		/// The text <c>Refusal.&lt;name&gt;</c>; one text for both kinds of a busy bot, and <c>Refusal.Other</c> for refusals
-		/// that only the app gets. Each may name the highest volume.
+		/// that only the web interface gets. Each may name the highest volume.
 		/// </summary>
 		private string Format(Refusal reason)
 		{
@@ -81,37 +90,59 @@ internal sealed class ChatTexts : IChatTexts
 			{ Current: var item } => Text("Playing", Line(item, int.MaxValue), item.Track?.Link ?? item.Link),
 		};
 
-		/// <summary>Titles are cut as far as it takes to fit.</summary>
-		private string Format(ChatNotice.Queue queue)
+		/// <summary>What plays, and one page of what follows.</summary>
+		private string Format(PlaybackView view, int page)
 		{
-			if (queue.Next.Count == 0)
-				return Text("QueueEmpty");
-			var text = Format(queue, int.MaxValue);
-			if (text.Length <= MaxLength)
-				return text;
-			var room = (MaxLength - Format(queue, 0).Length) / queue.Next.Count;
-			return Format(queue, room);
+			var (player, queue) = view;
+			if (player.Current is null && queue.IsEmpty)
+				return Text("PlaylistEmpty");
+			var current = player.Current is { } item
+				? Text(player.State == PlayerState.Paused ? "PausedLine" : "PlayingLine", Line(item, 100))
+				: Text("NothingPlaying");
+			var repeat = player.Repeat == RepeatMode.Off ? "" : "\n" + Text($"Repeat.{player.Repeat}");
+			if (queue.IsEmpty)
+				return $"{current}\n{Text("NothingNext")}{repeat}";
+			const int size = ChatNotice.Playlist.PageSize;
+			var last = (queue.Count + size - 1) / size;
+			var shown = Math.Clamp(page, 1, last);
+			var writer = this;
+			return Fitting(
+				queue.Skip((shown - 1) * size).Take(size).ToList(), NameOf, (next, title) => writer.Line(next, title),
+				$"{current}\n{Text("Next", queue.Count)}",
+				(shown < last ? "\n" + Text("NextPage", shown + 1, last) : "") + repeat,
+				(shown - 1) * size + 1);
 		}
 
-		private string Format(ChatNotice.Queue queue, int titleLength)
+		private string Format(IReadOnlyList<HistoryEntry> last)
 		{
-			var more = queue.Total - queue.Next.Count;
 			var writer = this;
-			return string.Join('\n', [
-				Text("QueueHeader", queue.Total),
-				.. queue.Next.Select((item, index) => $"{index + 1}. {writer.Line(item, titleLength)}"),
-				.. more > 0 ? [Text("QueueMore", more)] : Array.Empty<string>(),
-			]);
+			return last.Count == 0
+				? Text("HistoryEmpty")
+				: Fitting(last, entry => entry.Title, (entry, title) => writer.Text("HistoryLine", title, entry.RequestedBy), Text("HistoryHeader"));
+		}
+
+		/// <summary>A numbered list between two texts. Titles are cut as far as it takes to fit into one message.</summary>
+		private static string Fitting<T>(IReadOnlyList<T> items, Func<T, string> titleOf, Func<T, string, string> line,
+			string before, string after = "", int firstNumber = 1)
+		{
+			var text = List(int.MaxValue);
+			return text.Length <= MaxLength ? text : List((MaxLength - List(0).Length) / items.Count);
+
+			string List(int titleLength) => before + string.Concat(items.Select((item, index) =>
+				$"\n{firstNumber + index}. {line(item, Cut(titleOf(item), titleLength))}")) + after;
 		}
 
 		/// <summary>Title, duration and requester.</summary>
-		private string Line(QueueItem item, int titleLength)
-		{
-			var name = Cut(NameOf(item), titleLength);
-			return item.Track?.Duration is { } duration
-				? Text("Line", name, Duration(duration), item.RequestedBy.Name)
-				: Text("LineWithoutDuration", name, item.RequestedBy.Name);
-		}
+		private string Line(QueueItem item, int titleLength) => Line(item, Cut(NameOf(item), titleLength));
+
+		private string Line(QueueItem item, string title) => item.Track?.Duration is { } duration
+			? Text("Line", title, Duration(duration), item.RequestedBy.Name)
+			: Text("LineWithoutDuration", title, item.RequestedBy.Name);
+
+		/// <summary>Title and duration.</summary>
+		private static string Line(TrackInfo track, int titleLength) => track.Duration is { } duration
+			? $"{Cut(track.Title, titleLength)} ({Duration(duration)})"
+			: Cut(track.Title, titleLength);
 
 		private string Text(string key, params object[] arguments)
 		{

@@ -14,16 +14,20 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Added" xml:space="preserve">
-    <value>Added: {0} ({1}), position {2}</value>
-    <comment>{0} title, {1} duration, {2} position in the queue</comment>
+    <value>Added: {0} ({1}), number {2} in the playlist</value>
+    <comment>{0} title, {1} duration, {2} number in the playlist</comment>
   </data>
   <data name="AddedWithoutDuration" xml:space="preserve">
-    <value>Added: {0}, position {1}</value>
-    <comment>{0} title, {1} position in the queue</comment>
+    <value>Added: {0}, number {1} in the playlist</value>
+    <comment>{0} title, {1} number in the playlist</comment>
   </data>
   <data name="PlaylistAdded" xml:space="preserve">
     <value>{0} tracks added (max. {1})</value>
     <comment>{0} tracks added, {1} limit of a playlist</comment>
+  </data>
+  <data name="PlaysNow" xml:space="preserve">
+    <value>Playing: {0}</value>
+    <comment>Confirms what starts now. {0} title with duration</comment>
   </data>
   <data name="NowPlaying" xml:space="preserve">
     <value>Now playing: {0}, requested by {1}</value>
@@ -39,25 +43,36 @@
   </data>
   <data name="Playing" xml:space="preserve">
     <value>Now playing: {0}: {1}</value>
-    <comment>Answer of !np. {0} queue line, {1} link</comment>
+    <comment>Answer of !np. {0} line, {1} link</comment>
   </data>
   <data name="PausedAt" xml:space="preserve">
     <value>Paused: {0}: {1}</value>
-    <comment>Answer of !np while paused. {0} queue line, {1} link</comment>
+    <comment>Answer of !np while paused. {0} line, {1} link</comment>
   </data>
   <data name="NothingPlaying" xml:space="preserve">
     <value>Nothing is playing.</value>
   </data>
-  <data name="QueueEmpty" xml:space="preserve">
-    <value>The queue is empty.</value>
+  <data name="PlaylistEmpty" xml:space="preserve">
+    <value>The playlist is empty. Add something: !add &lt;link or search&gt;</value>
   </data>
-  <data name="QueueHeader" xml:space="preserve">
-    <value>Queue ({0}):</value>
+  <data name="PlayingLine" xml:space="preserve">
+    <value>Now playing: {0}</value>
+    <comment>First line of !playlist. {0} line</comment>
+  </data>
+  <data name="PausedLine" xml:space="preserve">
+    <value>Paused: {0}</value>
+    <comment>First line of !playlist while paused. {0} line</comment>
+  </data>
+  <data name="NothingNext" xml:space="preserve">
+    <value>Nothing comes after it.</value>
+  </data>
+  <data name="Next" xml:space="preserve">
+    <value>Next ({0}):</value>
     <comment>{0} number of all items</comment>
   </data>
-  <data name="QueueMore" xml:space="preserve">
-    <value>… and {0} more.</value>
-    <comment>{0} items that are not shown</comment>
+  <data name="NextPage" xml:space="preserve">
+    <value>More: !playlist {0} (of {1})</value>
+    <comment>{0} number of the next page, {1} number of pages</comment>
   </data>
   <data name="Line" xml:space="preserve">
     <value>{0} ({1}), requested by {2}</value>
@@ -67,22 +82,19 @@
     <value>{0}, requested by {1}</value>
     <comment>One item. {0} title, {1} name of the requester</comment>
   </data>
-  <data name="Help" xml:space="preserve">
-    <value>Commands:
-!play &lt;link or search&gt; – add a YouTube link, a playlist or the first search result
-!queue – show the next items
-!np – show what is playing
-!skip – skip the current track
-!remove &lt;number&gt; – remove an item, numbered as in !queue
-!pause, !resume – pause and go on
-!stop – stop and keep the queue
-!volume &lt;0-100&gt; – set the volume
-!help – show this list</value>
-    <comment>Answer of !help, at most 1024 characters</comment>
+  <data name="HistoryHeader" xml:space="preserve">
+    <value>Played before:</value>
   </data>
-  <data name="PlayUsage" xml:space="preserve">
-    <value>Usage: !play &lt;YouTube link or search&gt;</value>
-    <comment>Answer of !play without anything to play</comment>
+  <data name="HistoryLine" xml:space="preserve">
+    <value>{0}, requested by {1}</value>
+    <comment>{0} title, {1} name of the requester</comment>
+  </data>
+  <data name="HistoryEmpty" xml:space="preserve">
+    <value>Nothing has played yet.</value>
+  </data>
+  <data name="Found" xml:space="preserve">
+    <value>Found this. Choose with !play 2 or !add 2:</value>
+    <comment>Before the numbered results of !search</comment>
   </data>
   <data name="Paused" xml:space="preserve">
     <value>Paused.</value>
@@ -91,11 +103,11 @@
     <value>Resumed.</value>
   </data>
   <data name="Stopped" xml:space="preserve">
-    <value>Stopped.</value>
+    <value>Stopped. !play goes on.</value>
   </data>
   <data name="VolumeSet" xml:space="preserve">
     <value>Volume: {0}.</value>
-    <comment>{0} new volume</comment>
+    <comment>{0} volume</comment>
   </data>
   <data name="Removed" xml:space="preserve">
     <value>Removed: {0}.</value>
@@ -104,6 +116,117 @@
   <data name="Skipped" xml:space="preserve">
     <value>Skipped: {0}.</value>
     <comment>{0} title or link</comment>
+  </data>
+  <data name="Moved" xml:space="preserve">
+    <value>Moved: {0} is now number {1}.</value>
+    <comment>{0} title or link, {1} number in the playlist</comment>
+  </data>
+  <data name="Shuffled" xml:space="preserve">
+    <value>The playlist is shuffled.</value>
+  </data>
+  <data name="Cleared" xml:space="preserve">
+    <value>The playlist is empty now.</value>
+  </data>
+  <data name="WentTo" xml:space="preserve">
+    <value>Going on at {0}.</value>
+    <comment>{0} position in the track</comment>
+  </data>
+  <data name="Repeat.Off" xml:space="preserve">
+    <value>Repeat: off.</value>
+  </data>
+  <data name="Repeat.One" xml:space="preserve">
+    <value>Repeat: this track.</value>
+  </data>
+  <data name="Repeat.All" xml:space="preserve">
+    <value>Repeat: the whole playlist.</value>
+  </data>
+  <data name="Help" xml:space="preserve">
+    <value>Commands:
+!play &lt;link or search&gt; – play it now
+!add &lt;link or search&gt; – add it to the playlist
+!playnext &lt;link or search&gt; – play it after this track
+!search &lt;words&gt; – then choose: !play 2 or !add 2
+!playlist – what comes next
+!next, !previous, !jump 3
+!pause, !resume, !stop
+!np – what is playing
+!seek 1:30, !seek +30
+!volume 40, !volume +10
+!repeat off, one or all
+!remove 3, !move 5 1, !shuffle, !clear
+!history – what played before
+!come – come into your channel, !home – go back
+!help play – more about one command</value>
+    <comment>Answer of !help, at most 1024 characters</comment>
+  </data>
+  <data name="Usage.play" xml:space="preserve">
+    <value>!play &lt;YouTube link or search&gt; plays it now; the playlist goes on afterwards. !play alone goes on after !pause or !stop.</value>
+  </data>
+  <data name="Usage.add" xml:space="preserve">
+    <value>!add &lt;YouTube link or search&gt; adds it to the end of the playlist. A link to a YouTube playlist adds all its tracks.</value>
+  </data>
+  <data name="Usage.playnext" xml:space="preserve">
+    <value>!playnext &lt;YouTube link or search&gt; plays it after the current track.</value>
+  </data>
+  <data name="Usage.search" xml:space="preserve">
+    <value>!search &lt;words&gt; shows what YouTube finds. Then !play 2 or !add 2 takes the second one.</value>
+  </data>
+  <data name="Usage.playlist" xml:space="preserve">
+    <value>!playlist shows what plays and what comes next. !playlist 2 shows the second page.</value>
+  </data>
+  <data name="Usage.next" xml:space="preserve">
+    <value>!next plays the next track of the playlist.</value>
+  </data>
+  <data name="Usage.previous" xml:space="preserve">
+    <value>!previous goes back to the track before. The current one comes after it.</value>
+  </data>
+  <data name="Usage.jump" xml:space="preserve">
+    <value>!jump 3 plays number 3 of the playlist now. !playlist shows the numbers.</value>
+  </data>
+  <data name="Usage.pause" xml:space="preserve">
+    <value>!pause holds the track. !resume goes on.</value>
+  </data>
+  <data name="Usage.resume" xml:space="preserve">
+    <value>!resume goes on after !pause.</value>
+  </data>
+  <data name="Usage.stop" xml:space="preserve">
+    <value>!stop ends the music and keeps the playlist. !play goes on.</value>
+  </data>
+  <data name="Usage.np" xml:space="preserve">
+    <value>!np shows what is playing, with its link.</value>
+  </data>
+  <data name="Usage.seek" xml:space="preserve">
+    <value>!seek 1:30 goes to a position in the track. !seek +30 and !seek -10 go on or back by seconds.</value>
+  </data>
+  <data name="Usage.volume" xml:space="preserve">
+    <value>!volume 40 sets the volume, from 0 to 100. !volume +10 and !volume -10 change it.</value>
+  </data>
+  <data name="Usage.repeat" xml:space="preserve">
+    <value>!repeat one repeats this track, !repeat all the whole playlist, !repeat off nothing.</value>
+  </data>
+  <data name="Usage.remove" xml:space="preserve">
+    <value>!remove 3 takes number 3 out of the playlist. !playlist shows the numbers.</value>
+  </data>
+  <data name="Usage.move" xml:space="preserve">
+    <value>!move 5 1 makes number 5 of the playlist number 1.</value>
+  </data>
+  <data name="Usage.shuffle" xml:space="preserve">
+    <value>!shuffle puts the playlist into a random order.</value>
+  </data>
+  <data name="Usage.clear" xml:space="preserve">
+    <value>!clear empties the playlist. The current track plays on.</value>
+  </data>
+  <data name="Usage.history" xml:space="preserve">
+    <value>!history shows what played before.</value>
+  </data>
+  <data name="Usage.come" xml:space="preserve">
+    <value>!come brings the bot into your channel.</value>
+  </data>
+  <data name="Usage.home" xml:space="preserve">
+    <value>!home sends the bot back to its own channel.</value>
+  </data>
+  <data name="Usage.help" xml:space="preserve">
+    <value>!help shows all commands, !help play more about one of them.</value>
   </data>
   <data name="Refusal.LinkNotAllowed" xml:space="preserve">
     <value>Only YouTube links can be played.</value>
@@ -114,24 +237,33 @@
   <data name="Refusal.Forbidden" xml:space="preserve">
     <value>You are not allowed to do this.</value>
   </data>
+  <data name="Refusal.MayOnlyAdd" xml:space="preserve">
+    <value>You may only add to the playlist: !add &lt;link or search&gt;</value>
+  </data>
   <data name="Refusal.NothingPlaying" xml:space="preserve">
     <value>Nothing is playing.</value>
   </data>
   <data name="Refusal.QueueEmpty" xml:space="preserve">
-    <value>The queue is empty.</value>
+    <value>The playlist is empty. Add something: !add &lt;link or search&gt;</value>
+  </data>
+  <data name="Refusal.NoPreviousTrack" xml:space="preserve">
+    <value>Nothing played before.</value>
   </data>
   <data name="Refusal.ItemNotFound" xml:space="preserve">
-    <value>There is no such item in the queue. !queue shows the numbers.</value>
+    <value>There is no such number in the playlist. !playlist shows the numbers.</value>
   </data>
   <data name="Refusal.InvalidVolume" xml:space="preserve">
     <value>The volume goes from 0 to {0}.</value>
     <comment>{0} highest volume</comment>
   </data>
+  <data name="Refusal.InvalidPosition" xml:space="preserve">
+    <value>The track has no such position.</value>
+  </data>
   <data name="Refusal.NotCurrent" xml:space="preserve">
     <value>That track is not playing any more.</value>
   </data>
   <data name="Refusal.ChatControlOff" xml:space="preserve">
-    <value>The bot is controlled in the app only. In chat, !np, !queue and !help work.</value>
+    <value>The bot is controlled in the web interface only. In chat, !np, !playlist, !history and !help work.</value>
   </data>
   <data name="Refusal.NotInChannel" xml:space="preserve">
     <value>Only users in the channel of the bot may do this.</value>
@@ -141,6 +273,12 @@
   </data>
   <data name="Refusal.NotConnected" xml:space="preserve">
     <value>The bot is not connected.</value>
+  </data>
+  <data name="Refusal.ChannelNotJoined" xml:space="preserve">
+    <value>I cannot join that channel.</value>
+  </data>
+  <data name="Refusal.SearchFailed" xml:space="preserve">
+    <value>The search found nothing.</value>
   </data>
   <data name="Refusal.Other" xml:space="preserve">
     <value>This did not work.</value>

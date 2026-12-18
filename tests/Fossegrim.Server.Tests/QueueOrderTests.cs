@@ -59,14 +59,13 @@ public sealed class QueueOrderTests : PlayerTest
 	[Fact]
 	public async Task ClientsHearOfTheNewOrder()
 	{
-		var (server, bot, token) = await StartWithEvents();
+		var (server, bot) = await StartWithBot();
 		var zoo = await Queued(server, bot, Zoo, "Me at the zoo");
 		var next = await Queued(server, bot, Next, "Never Gonna Give You Up");
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
+		await using var events = await EventClient.Connect(server);
 
 		using var response = await bot.Put($"queue/{next}/position", new { position = 0 });
 
-		Assert.Equal([next, zoo], (await events.Next<QueueChanged>()).Queue.Select(item => item.Id));
+		Assert.Equal([next, zoo], (await events.Next<PlaylistChanged>()).Queue.Select(item => item.Id));
 	}
 }

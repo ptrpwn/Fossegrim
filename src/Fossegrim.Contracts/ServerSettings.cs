@@ -5,22 +5,13 @@ namespace Fossegrim.Contracts;
 
 /// <summary>Answer of <c>GET</c> and <c>PUT /api/v1/server/settings</c>.</summary>
 public sealed record ServerSettingsResponse(
-	NetworkAccessResponse NetworkAccess, LoggingSettings Logging, PlaylistSettings Playlists, YtDlpSettings YtDlp,
+	LoggingSettings Logging, PlaylistSettings Playlists, YtDlpSettings YtDlp,
 	NowPlayingMessageSettings NowPlayingMessage, LanguageSettings Language);
-
-/// <param name="Enabled">The setting. It takes effect on the next start of the server.</param>
-/// <param name="Active">Whether the running server is reachable from the network.</param>
-/// <param name="SetAtStart">
-/// Whether the listen address was given to the server on its start. It then decides instead of the setting.
-/// </param>
-public sealed record NetworkAccessResponse(bool Enabled, bool Active, bool SetAtStart);
 
 /// <summary>Body of <c>PUT /api/v1/server/settings</c>. What is missing stays as it is.</summary>
 public sealed record ServerSettingsRequest(
-	NetworkAccessRequest? NetworkAccess = null, LoggingSettings? Logging = null, PlaylistSettings? Playlists = null,
+	LoggingSettings? Logging = null, PlaylistSettings? Playlists = null,
 	YtDlpSettings? YtDlp = null, NowPlayingMessageSettings? NowPlayingMessage = null, LanguageSettings? Language = null);
-
-public sealed record NetworkAccessRequest([property: JsonRequired] bool Enabled);
 
 /// <param name="Level">
 /// How much the server and TeamSpeak connections log; takes effect at once. Logs of .NET itself only show warnings and errors.

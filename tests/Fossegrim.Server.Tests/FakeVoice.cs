@@ -50,6 +50,7 @@ internal sealed class FakeVoiceConnection : IVoiceConnection
 	private readonly Channel<SentChat> chats = Channel.CreateUnbounded<SentChat>();
 	private readonly Channel<string> descriptions = Channel.CreateUnbounded<string>();
 	private ImmutableList<SentChat> sentChats = [];
+	private ImmutableList<string> joined = [];
 
 	public event Action<ConnectionEvent>? ConnectionChanged;
 
@@ -162,7 +163,25 @@ internal sealed class FakeVoiceConnection : IVoiceConnection
 	public Task<IReadOnlyList<VoiceUser>> OnlineUsersAsync(CancellationToken cancellationToken) =>
 		Task.FromResult(IsConnected ? OnlineUsers : []);
 
-		public Task SetDescriptionAsync(string text, CancellationToken cancellationToken)
+	/// <summary>Where the bot went on its own, in order: "user 7" or the channel, "" for the default channel.</summary>
+	public IReadOnlyList<string> Joined => joined;
+
+	/// <summary>While set, the voice server does not let the bot into any channel, for this reason.</summary>
+	public string? JoinProblem { get; set; }
+
+	public Task JoinUserAsync(string clientId, CancellationToken cancellationToken) => Join($"user {clientId}");
+
+	public Task JoinChannelAsync(string? channel, Secret? password, CancellationToken cancellationToken) => Join(channel ?? "");
+
+	private Task Join(string where)
+	{
+		if (JoinProblem is { } problem)
+			return Task.FromException(new VoiceConnectionException(problem));
+		ImmutableInterlocked.Update(ref joined, all => all.Add(where));
+		return Task.CompletedTask;
+	}
+
+	public Task SetDescriptionAsync(string text, CancellationToken cancellationToken)
 	{
 		descriptions.Writer.TryWrite(text);
 		return Task.CompletedTask;

@@ -16,11 +16,10 @@ public sealed class LoggingTests : ServerTest
 	public async Task LogsGoToAFileInTheDataDirectory()
 	{
 		var server = StartServer();
-		await server.Pair(server.PrintedCode(), "Laptop");
 		server.Dispose();
 
 		var log = await File.ReadAllTextAsync(Path.Combine(LogsDirectory, "fossegrim.log"), TestContext.Current.CancellationToken);
-		Assert.Matches(@"(?m)^2026-11-25T12:00:00\.000Z info  Fossegrim\.Server\.\S+: .*Laptop", log);
+		Assert.Matches(@"(?m)^2026-11-25T12:00:00\.000Z info  Fossegrim\.Server: Fossegrim \S+ starts", log);
 	}
 
 	[Fact]
@@ -48,11 +47,10 @@ public sealed class LoggingTests : ServerTest
 			await File.WriteAllTextAsync(LogFile(i), $"older {i}", TestContext.Current.CancellationToken);
 
 		var server = StartServer();
-		await server.Pair(server.PrintedCode(), "Laptop");
 		server.Dispose();
 
 		Assert.Equal(7, Directory.GetFiles(LogsDirectory).Length);
-		Assert.Contains("Laptop", await File.ReadAllTextAsync(LogFile(0), TestContext.Current.CancellationToken));
+		Assert.Contains(" starts with its data in ", await File.ReadAllTextAsync(LogFile(0), TestContext.Current.CancellationToken));
 		Assert.Equal(FullFile - 10, new FileInfo(LogFile(1)).Length);
 		for (var i = 2; i <= 6; i++)
 			Assert.Equal($"older {i - 1}", await File.ReadAllTextAsync(LogFile(i), TestContext.Current.CancellationToken));
@@ -62,7 +60,6 @@ public sealed class LoggingTests : ServerTest
 	public async Task LineBreaksInAMessageCannotStartAnEntryOfTheirOwn()
 	{
 		var server = StartServer();
-		await server.Pair(server.PrintedCode(), "Laptop");
 		server.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Test").LogWarning("First line\n2026-11-25T12:00:00.000Z crit  Fake: entry\r\nthird\u001b[31m");
 		server.Dispose();
 
@@ -75,7 +72,7 @@ public sealed class LoggingTests : ServerTest
 	[Fact]
 	public async Task LogLevelIsInformationByDefault()
 	{
-		using var owner = await PairOwner(StartServer());
+		using var owner = StartServer().CreateSignedInClient();
 
 		Assert.Equal("""{"level":"information"}""", await Logging(owner));
 	}
@@ -84,7 +81,7 @@ public sealed class LoggingTests : ServerTest
 	public async Task LogLevelChangesAtOnceAndSurvivesARestart()
 	{
 		var first = StartServer();
-		using var owner = await PairOwner(first);
+		using var owner = first.CreateSignedInClient();
 		await owner.GetAsync("/api/v1/bots", TestContext.Current.CancellationToken);
 		Assert.DoesNotContain(first.Logs.Entries, entry => entry.Level == LogLevel.Debug);
 
@@ -96,7 +93,7 @@ public sealed class LoggingTests : ServerTest
 		Assert.DoesNotContain(first.Logs.Entries, entry => entry.Level == LogLevel.Trace);
 
 		first.Dispose();
-		using var ownerAfterRestart = await PairOwner(StartServer());
+		using var ownerAfterRestart = StartServer().CreateSignedInClient();
 		Assert.Equal("""{"level":"debug"}""", await Logging(ownerAfterRestart));
 	}
 
@@ -104,11 +101,11 @@ public sealed class LoggingTests : ServerTest
 	public async Task HigherLevelHidesInformation()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		using var _ = await Put(owner, """{"logging":{"level":"warning"}}""");
 		var before = server.Logs.Entries.Count;
 
-		await PairOperator(server);
+		(await owner.Put("/api/v1/server/settings", new { playlists = new { limit = 7 } })).EnsureSuccessStatusCode();
 
 		Assert.DoesNotContain(server.Logs.Entries.Skip(before), entry => entry.Level < LogLevel.Warning);
 	}
@@ -117,7 +114,7 @@ public sealed class LoggingTests : ServerTest
 	public async Task FrameworkLogsOnlyWarningsEvenAtTrace()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		using var _ = await Put(owner, """{"logging":{"level":"trace"}}""");
 
 		await owner.GetAsync("/api/v1/does-not-exist", TestContext.Current.CancellationToken);
@@ -128,12 +125,12 @@ public sealed class LoggingTests : ServerTest
 	}
 
 	[Fact]
-	public async Task ChangingNetworkAccessKeepsTheLogLevel()
+	public async Task ChangingAnotherSettingKeepsTheLogLevel()
 	{
-		using var owner = await PairOwner(StartServer());
+		using var owner = StartServer().CreateSignedInClient();
 		using var first = await Put(owner, """{"logging":{"level":"error"}}""");
 
-		using var response = await Put(owner, """{"networkAccess":{"enabled":true}}""");
+		using var response = await Put(owner, """{"playlists":{"limit":7}}""");
 
 		Assert.Equal("""{"level":"error"}""", await Logging(response));
 	}
@@ -149,7 +146,7 @@ public sealed class LoggingTests : ServerTest
 	[InlineData("""{"logging":"debug"}""")]
 	public async Task MalformedLogLevelIsRefused(string change)
 	{
-		using var owner = await PairOwner(StartServer());
+		using var owner = StartServer().CreateSignedInClient();
 
 		using var response = await Put(owner, change);
 

@@ -72,10 +72,10 @@ internal sealed partial class Bot
 	private volatile ConnectionAttempt? openAttempt;
 
 	/// <param name="runtime">What the bot was doing when the server stopped last.</param>
-	/// <param name="queue">The queue as it was when the server stopped last, with the item that played first.</param>
+	/// <param name="playlist">The playlist as it was when the server stopped last, with the item that played first in the queue.</param>
 	/// <param name="history">The last played tracks, newest first.</param>
 	/// <param name="chatReceived">Hears every chat message to the bot, on any thread.</param>
-	public Bot(Guid id, BotConfiguration configuration, BotRuntime runtime, IReadOnlyList<QueueItem> queue,
+	public Bot(Guid id, BotConfiguration configuration, BotRuntime runtime, StoredPlaylist playlist,
 		IReadOnlyList<HistoryEntry> history, IBotStorage storage, IVoiceConnection voice, BotDependencies dependencies, Action<Guid, ChatMessage> chatReceived)
 	{
 		Id = id;
@@ -84,22 +84,23 @@ internal sealed partial class Bot
 		this.voice = voice;
 		(events, errors, media, audioSources, texts, settings, time) = dependencies;
 		configuring = Task.FromResult(configuration);
-		(shouldConnect, lastChannel, var volume, var current) = storedRuntime = runtime;
+		(shouldConnect, lastChannel, var volume, var current, var repeat) = storedRuntime = runtime;
 		// Stored as it is from the first message on, so that the next start of the server knows it was not connected.
 		shouldConnect &= configuration.Settings.ConnectOnStart;
-		var player = new PlayerView(PlayerState.Idle, null, Math.Clamp(volume, 0, PlayerView.MaxVolume));
-		var waiting = queue.ToImmutableList();
+		var player = new PlayerView(PlayerState.Idle, null, Math.Clamp(volume, 0, PlayerView.MaxVolume)) { Repeat = repeat };
+		var waiting = playlist.Queue.ToImmutableList();
 		// The item that played goes on where it was, as after a lost connection: by itself once the bot is connected,
 		// unless someone had paused it.
 		if (current is not null && waiting is [{ IsResolved: true } first, ..] && first.Id == current.Item)
 		{
-			player = new PlayerView(PlayerState.Paused, first, player.Volume) { Position = current.Position };
+			player = player with { State = PlayerState.Paused, Current = first, Position = current.Position };
 			waiting = waiting.RemoveAt(0);
 			resumeOnConnect = !current.PausedByUser;
 			announced = true;
 		}
-		state = new BotState(id, 1, configuration.Settings.Nickname, new BotConnection(ConnectionState.Stopped), player, waiting);
-		storedQueue = (state.Player.Current, state.Queue);
+		state = new BotState(id, 1, configuration.Settings.Nickname, new BotConnection(ConnectionState.Stopped), player, waiting,
+			playlist.Played.ToImmutableList());
+		storedPlaylist = (state.Player.Current, state.Queue, state.Played);
 		this.history = [.. history];
 		voice.ConnectionChanged += OnConnectionChanged;
 		voice.MessageReceived += message => chatReceived(id, message);
@@ -126,14 +127,41 @@ internal sealed partial class Bot
 	/// <inheritdoc cref="ServerGroups"/>
 	public Task<Result<IReadOnlyList<VoiceUser>>> OnlineUsers() => AskVoice(voice.OnlineUsersAsync);
 
-	private async Task<Result<IReadOnlyList<T>>> AskVoice<T>(Func<CancellationToken, Task<IReadOnlyList<T>>> ask)
+	/// <summary>Goes to the channel a user is in. The voice connection reports the new channel like any other move.</summary>
+	/// <param name="clientId">See <see cref="ChatSender.ClientId"/>.</param>
+	public Task<Result<BotState>> Join(string clientId) => Move(cancellation => voice.JoinUserAsync(clientId, cancellation));
+
+	/// <summary>Goes back to the channel of the settings.</summary>
+	public Task<Result<BotState>> GoHome()
+	{
+		var (settings, secrets, _) = configuration;
+		return Move(cancellation => voice.JoinChannelAsync(settings.Channel, secrets.ChannelPassword, cancellation));
+	}
+
+	private async Task<Result<BotState>> Move(Func<CancellationToken, Task> move)
+	{
+		try
+		{
+			return await AskVoice(async cancellation =>
+			{
+				await move(cancellation);
+				return state;
+			});
+		}
+		catch (VoiceConnectionException)
+		{
+			return Refusal.ChannelNotJoined;
+		}
+	}
+
+	private async Task<Result<T>> AskVoice<T>(Func<CancellationToken, Task<T>> ask)
 	{
 		if (state.Connection.State != ConnectionState.Connected)
 			return Refusal.NotConnected;
 		using var timeout = new CancellationTokenSource(ReplyTimeout, time);
 		try
 		{
-			return new Result<IReadOnlyList<T>>.Ok(await ask(timeout.Token));
+			return new Result<T>.Ok(await ask(timeout.Token));
 		}
 		catch (OperationCanceledException) when (timeout.IsCancellationRequested)
 		{
@@ -299,6 +327,26 @@ internal sealed partial class Bot
 			stop.Reply.SetResult(HandleStop());
 			break;
 
+		case BotMessage.Previous previous:
+			previous.Reply.SetResult(HandlePrevious());
+			break;
+
+		case BotMessage.Jump(var item) jump:
+			jump.Reply.SetResult(HandleJump(item));
+			break;
+
+		case BotMessage.Shuffle shuffle:
+			shuffle.Reply.SetResult(HandleShuffle());
+			break;
+
+		case BotMessage.Clear clear:
+			clear.Reply.SetResult(HandleClear());
+			break;
+
+		case BotMessage.SetRepeat(var mode) command:
+			command.Reply.SetResult(HandleRepeat(mode));
+			break;
+
 		case BotMessage.Remove(var item, var onlyOf) remove:
 			remove.Reply.SetResult(HandleRemove(item, onlyOf));
 			break;
@@ -323,8 +371,8 @@ internal sealed partial class Bot
 			Tell(target, notice);
 			break;
 
-		case BotMessage.Resolved(var item, var tracks, var limit):
-			OnResolved(item, tracks, limit);
+		case BotMessage.Resolved(var item, var found, var limit, var since):
+			OnResolved(item, found, limit, since);
 			break;
 
 		case BotMessage.NotResolved(var item, var reason):
@@ -424,10 +472,10 @@ internal sealed partial class Bot
 			state = state with { Connection = next.Connection, Nickname = next.Nickname, Version = state.Version + 1 };
 			events.Publish(new BotEvent.StateChanged(state));
 		}
-		if (next.Queue != state.Queue)
+		if (next.Queue != state.Queue || next.Played != state.Played)
 		{
-			state = state with { Queue = next.Queue, Version = state.Version + 1 };
-			events.Publish(new BotEvent.QueueChanged(Id, state.Version, state.Queue));
+			state = state with { Queue = next.Queue, Played = next.Played, Version = state.Version + 1 };
+			events.Publish(new BotEvent.PlaylistChanged(Id, state.Version, state.Queue, state.Played));
 		}
 		if (next.Player != state.Player)
 		{
@@ -468,12 +516,12 @@ internal sealed partial class Bot
 	private void Store()
 	{
 		StoreRuntime();
-		StoreQueue();
+		StorePlaylist();
 	}
 
 	private void StoreRuntime()
 	{
-		var current = new BotRuntime(shouldConnect, lastChannel, state.Player.Volume, CurrentItemToKeep());
+		var current = new BotRuntime(shouldConnect, lastChannel, state.Player.Volume, CurrentItemToKeep(), state.Player.Repeat);
 		if (current == storedRuntime)
 			return;
 		storedRuntime = current;

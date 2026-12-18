@@ -1,5 +1,5 @@
 using System.Net;
-using System.Net.Http.Json;
+using System.Net.Security;
 using Microsoft.AspNetCore.Builder;
 
 namespace Fossegrim.Server.Tests;
@@ -13,7 +13,7 @@ public sealed class ListenTests : ServerTest
 	[InlineData("--urls=http://0.0.0.0:0", "--preferHostingUrls=true")]
 	[InlineData("--http_ports=0")]
 	[InlineData("--Kestrel:Endpoints:Open:Url=http://0.0.0.0:0")]
-	public async Task ListensOnlyOnLoopbackWithPlainHttp(params string[] args)
+	public async Task ListensOnlyWhereTold(params string[] args)
 	{
 		await using var app = await StartOnSocket(args);
 
@@ -23,7 +23,7 @@ public sealed class ListenTests : ServerTest
 	}
 
 	[Fact]
-	public async Task RequestFromLoopbackWithoutTokenIsRejected()
+	public async Task RequestFromLoopbackWithoutLoginIsRejected()
 	{
 		await using var app = await StartOnSocket();
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
@@ -35,60 +35,60 @@ public sealed class ListenTests : ServerTest
 	}
 
 	[Fact]
-	public async Task PrintedLinkContainsTheAddressTheServerListensOn()
+	public async Task HttpsKeepsItsCertificate()
+	{
+		var first = await CertificateOfARun();
+		var second = await CertificateOfARun();
+
+		Assert.NotEmpty(first);
+		Assert.Equal(first, second);
+	}
+
+	[Fact]
+	public async Task PrintedAddressIsTheOneTheServerListensOn()
 	{
 		using var output = new StringWriter();
 		await using var app = await StartOnSocket([], output);
 
-		Assert.Contains($"fossegrim://{new Uri(app.Urls.Single()).Authority}/pair?code=", output.ToString());
-	}
-
-	[Fact]
-	public async Task LinkOfALoopbackServerHasNeitherFingerprintNorPublicAddress()
-	{
-		using var output = new StringWriter();
-		await using var app = await StartOnSocket(["--Fossegrim:PublicAddress=bot.example.net"], output);
-
-		var run = await CommandRun.Start(["pair", "--data-dir", DataDirectory, "--public-address", "bot.example.net"], Clock);
-
-		foreach (var text in new[] { output.ToString(), run.Output })
-			Assert.Matches(@"fossegrim://127\.0\.0\.1:\d+/pair\?code=[2-9A-Z-]{9}\s", text);
-	}
-
-	[Theory]
-	[InlineData("127.0.0.1:0")]
-	[InlineData("[::1]:0")]
-	public async Task EveryLoopbackAddressIsPlainHttp(string listen)
-	{
-		await using var app = await StartOnSocket($"--Fossegrim:Listen={listen}");
-
-		Assert.Equal("http", new Uri(Assert.Single(app.Urls)).Scheme);
-	}
-
-	[Fact]
-	public async Task PairCommandPrintsTheAddressOfTheRunningServer()
-	{
-		await using var app = await StartOnSocket();
-
-		var run = await CommandRun.Start(["pair", "--data-dir", DataDirectory], Clock);
-
-		Assert.Contains($"fossegrim://{new Uri(app.Urls.Single()).Authority}/pair?code=", run.Output);
+		Assert.Contains($"Open http://{new Uri(app.Urls.Single()).Authority}/ ", output.ToString());
 	}
 
 	[Theory]
 	[InlineData("not-an-address")]
-	[InlineData("bot.example.net:5443")]
+	[InlineData("bot.example.net:5480")]
 	// IPAddress would read a number as an IPv4 address.
-	[InlineData("5443")]
-	[InlineData("5443:5443")]
+	[InlineData("5480")]
+	[InlineData("5480:5480")]
 	// Reserved for documentation, so no machine has it.
-	[InlineData("192.0.2.1:5443")]
+	[InlineData("192.0.2.1:5480")]
 	public async Task AddressesTheServerCannotListenOnAreRefused(string address)
 	{
 		var run = await CommandRun.Start(["--data-dir", DataDirectory, "--listen", address], Clock);
 
 		Assert.Equal(1, run.ExitCode);
 		Assert.Contains(address, run.Error);
+	}
+
+	/// <summary>The hash of the certificate that a new run of the server shows.</summary>
+	private async Task<string> CertificateOfARun()
+	{
+		await using var app = await StartOnSocket("--Fossegrim:Https=true");
+		var hash = "";
+		using var handler = new SocketsHttpHandler
+		{
+			SslOptions = new SslClientAuthenticationOptions
+			{
+				RemoteCertificateValidationCallback = (_, certificate, _, _) =>
+				{
+					hash = certificate!.GetCertHashString();
+					return true;
+				},
+			},
+		};
+		using var client = new HttpClient(handler);
+		using var response = await client.GetAsync(new Uri(new Uri(app.Urls.Single()), "/api/v1/status"), TestContext.Current.CancellationToken);
+		response.EnsureSuccessStatusCode();
+		return hash;
 	}
 
 	private Task<WebApplication> StartOnSocket(params string[] args) => StartOnSocket(args, TextWriter.Null);

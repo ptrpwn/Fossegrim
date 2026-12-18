@@ -67,31 +67,12 @@ public sealed class ChatRolesTests : BotTest
 	}
 
 	[Fact]
-	public async Task OnlyOwnersSeeOrSetTheRoles()
-	{
-		var (server, bot) = await StartWithBot();
-		var asOperator = bot.As(await PairOperator(server));
-
-		using var read = await asOperator.Get("roles");
-		using var set = await asOperator.Put("roles", new { mode = "nobody", channelOnly = true, listenersMayPlay = true });
-		using var groups = await asOperator.Get("server-groups");
-		using var users = await asOperator.Get("online-users");
-
-		Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
-		Assert.Equal(HttpStatusCode.Forbidden, set.StatusCode);
-		Assert.Equal(HttpStatusCode.Forbidden, groups.StatusCode);
-		Assert.Equal(HttpStatusCode.Forbidden, users.StatusCode);
-		Assert.Equal(ChatControlMode.Everyone, (await bot.Roles()).Mode);
-	}
-
-	[Fact]
-	public async Task OwnersHearOfChangedRoles()
+	public async Task PagesHearOfChangedRoles()
 	{
 		var server = StartServer();
-		var (owner, token) = await PairOwnerWithToken(server);
+		var owner = server.CreateSignedInClient();
 		var bot = await BotClient.Create(server, owner, Settings);
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
+		await using var events = await EventClient.Connect(server);
 
 		await bot.SetRoles("nobody", djUsers: ["bob-unique-id="]);
 
@@ -189,7 +170,7 @@ public sealed class ChatRolesTests : BotTest
 	public async Task RolesOfABotThatDoesNotExistAreNotFound()
 	{
 		var server = StartServer();
-		var bot = new BotClient(await PairOwner(server), Guid.NewGuid(), server.BotEvents);
+		var bot = new BotClient(server.CreateSignedInClient(), Guid.NewGuid(), server.BotEvents);
 
 		using var response = await bot.Get("roles");
 

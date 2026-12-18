@@ -22,6 +22,7 @@ public enum RequesterRole
 
 	/// <summary>A TeamSpeak user who may control the music.</summary>
 	DJ,
-	Operator,
-	Owner,
+
+	/// <summary>Whoever is signed in to the web interface.</summary>
+	Admin,
 }

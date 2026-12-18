@@ -14,7 +14,7 @@ public sealed class StatusTests : ServerTest
 		using var client = StartServer().CreateClient();
 
 		Assert.Equal(
-			"""{"health":"healthy","setup":"notPaired","bots":{"total":0,"connected":0}}""",
+			"""{"health":"healthy","passwordSet":true,"bots":{"total":0,"connected":0}}""",
 			await StatusWithoutVersion(client));
 	}
 
@@ -22,7 +22,7 @@ public sealed class StatusTests : ServerTest
 	public async Task StatusCountsConnectedBots()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		var first = await BotClient.Create(server, owner, Settings);
 		await BotClient.Create(server, owner, Settings);
 
@@ -32,7 +32,7 @@ public sealed class StatusTests : ServerTest
 
 		using var anonymous = server.CreateClient();
 		Assert.Equal(
-			"""{"health":"healthy","setup":"paired","bots":{"total":2,"connected":1}}""",
+			"""{"health":"healthy","passwordSet":true,"bots":{"total":2,"connected":1}}""",
 			await StatusWithoutVersion(anonymous));
 	}
 
@@ -45,7 +45,7 @@ public sealed class StatusTests : ServerTest
 		File.Delete(Path.Combine(DataDirectory, "fossegrim.db"));
 
 		Assert.Equal(
-			"""{"health":"unhealthy","setup":null,"bots":{"total":0,"connected":0}}""",
+			"""{"health":"unhealthy","passwordSet":null,"bots":{"total":0,"connected":0}}""",
 			await StatusWithoutVersion(client));
 	}
 

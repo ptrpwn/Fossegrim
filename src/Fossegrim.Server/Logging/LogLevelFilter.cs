@@ -1,13 +1,12 @@
 using Fossegrim.Core.Settings;
-using Fossegrim.Server.Authentication;
 
 namespace Fossegrim.Server.Logging;
 
 /// <summary>Decides for every log entry whether it is written, so that the level can change while the server runs.</summary>
 internal sealed class LogLevelFilter : ILogLevelSwitch
 {
-	// .NET logs parts of requests at lower levels, and so does the authentication on every request without a token.
-	private static readonly string[] Framework = ["Microsoft.", "System.", typeof(DeviceTokenHandler).FullName!];
+	// .NET logs parts of requests at lower levels, and so does the authentication on every request without a login.
+	private static readonly string[] Framework = ["Microsoft.", "System.", typeof(LoginCookieHandler).FullName!];
 	private const string Lifetime = "Microsoft.Hosting.Lifetime";
 
 	private volatile int minimum = (int)LogLevel.Information;

@@ -124,9 +124,45 @@ internal sealed class Database(DataDirectory directory)
 		ALTER TABLE bots ADD COLUMN current_position_ms INTEGER;
 		ALTER TABLE bots ADD COLUMN current_paused INTEGER;
 		""",
+		// From here on the schema is that of this fork. The web interface with its password takes the place of the paired
+		// devices, and a bot keeps what it played.
+		"""
+		DROP TABLE devices;
+		DROP TABLE pairing_codes;
+		DROP TABLE server_state;
+		ALTER TABLE server_settings DROP COLUMN network_access;
+		CREATE TABLE web_password (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			hash TEXT NOT NULL
+		) STRICT;
+		CREATE TABLE logins (
+			token_hash TEXT PRIMARY KEY,
+			last_use INTEGER NOT NULL
+		) STRICT;
+		ALTER TABLE bots ADD COLUMN repeat TEXT NOT NULL DEFAULT 'Off';
+		CREATE TABLE played_items (
+			id TEXT NOT NULL,
+			bot_id TEXT NOT NULL REFERENCES bots (id) ON DELETE CASCADE,
+			position INTEGER NOT NULL,
+			link TEXT NOT NULL,
+			requester_id TEXT NOT NULL,
+			requester_name TEXT NOT NULL,
+			track_source TEXT,
+			track_link TEXT,
+			track_title TEXT,
+			track_duration_ms INTEGER,
+			PRIMARY KEY (bot_id, position)
+		) STRICT;
+		""",
 	];
 
-	// No pooling: the server and the pair command use the same file from two processes,
+	/// <summary>How many of the scripts the original Fossegrim has as well.</summary>
+	private const int SharedMigrations = 14;
+
+	/// <summary>Marks a database of this fork ("Foss"), so that one of a later original is not taken for one.</summary>
+	private const int ApplicationId = 0x466F7373;
+
+	// No pooling: the server and the set-password command use the same file from two processes,
 	// and opening a local file is cheap enough.
 	private readonly string connectionString = new SqliteConnectionStringBuilder
 	{
@@ -148,21 +184,23 @@ internal sealed class Database(DataDirectory directory)
 		// Takes the write lock at once, so that two processes cannot migrate at the same time.
 		using var transaction = connection.BeginTransaction(deferred: false);
 		var version = ReadVersion(connection);
-		if (version > Migrations.Length)
-			throw NewerVersion();
+		Check(connection, version);
 		foreach (var script in Migrations.Skip(version))
 			connection.Execute(script);
 		connection.Execute($"PRAGMA user_version = {Migrations.Length}");
+		connection.Execute($"PRAGMA application_id = {ApplicationId}");
 		transaction.Commit();
 	}
 
 	/// <summary>For commands that use the database of a server without changing its schema.</summary>
 	public void RequireCurrentVersion()
 	{
+		if (!File.Exists(directory.DatabaseFile))
+			throw new CommandException(
+				$"There is no data of a server in {directory.Path}. Start the server once, or name its data directory with --data-dir.");
 		using var connection = Open();
 		var version = ReadVersion(connection);
-		if (version > Migrations.Length)
-			throw NewerVersion();
+		Check(connection, version);
 		if (version < Migrations.Length)
 			throw new CommandException(
 				$"The database {directory.DatabaseFile} was written by an older version of Fossegrim. Start the server once to update it.");
@@ -170,6 +208,12 @@ internal sealed class Database(DataDirectory directory)
 
 	private static int ReadVersion(SqliteConnection connection) => (int)connection.Scalar<long>("PRAGMA user_version");
 
-	private CommandException NewerVersion() =>
-		new($"The database {directory.DatabaseFile} was written by a newer version of Fossegrim.");
+	private void Check(SqliteConnection connection, int version)
+	{
+		if (version > SharedMigrations && connection.Scalar<long>("PRAGMA application_id") != ApplicationId)
+			throw new CommandException(
+				$"The database {directory.DatabaseFile} was written by a newer version of the original Fossegrim, which this server cannot read.");
+		if (version > Migrations.Length)
+			throw new CommandException($"The database {directory.DatabaseFile} was written by a newer version of Fossegrim.");
+	}
 }

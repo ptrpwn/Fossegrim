@@ -1,10 +1,9 @@
-using System.Runtime.InteropServices;
 using Fossegrim.Core.Media;
 using Fossegrim.Media.Processes;
 
 namespace Fossegrim.Server.Installation;
 
-/// <summary>The operating system this process runs on.</summary>
+/// <summary>The Linux system this process runs on.</summary>
 internal sealed class HostOperatingSystem(TimeProvider time) : IOperatingSystem
 {
 	/// <summary>A system command that runs longer or prints more is killed.</summary>
@@ -16,18 +15,11 @@ internal sealed class HostOperatingSystem(TimeProvider time) : IOperatingSystem
 	private const UnixFileMode Executable = Readable
 		| UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
 
-	public OSPlatform Platform { get; } =
-		OperatingSystem.IsWindows() ? OSPlatform.Windows : OperatingSystem.IsMacOS() ? OSPlatform.OSX : OSPlatform.Linux;
-
-	public bool HasAdminRights => Environment.IsPrivilegedProcess;
+	public bool IsRoot => Environment.IsPrivilegedProcess;
 
 	// A program of one file has no location for its assemblies.
 	public string? ProgramFile =>
 		string.IsNullOrEmpty(typeof(HostOperatingSystem).Assembly.Location) ? Environment.ProcessPath : null;
-
-	public string InstalledProgramFile { get; } = OperatingSystem.IsWindows()
-		? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Fossegrim", "fossegrim-server.exe")
-		: "/opt/fossegrim/fossegrim-server";
 
 	public CommandResult Run(string program, params string[] arguments)
 	{
@@ -49,25 +41,26 @@ internal sealed class HostOperatingSystem(TimeProvider time) : IOperatingSystem
 	{
 		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 		File.WriteAllText(path, content);
-		if (!OperatingSystem.IsWindows())
-			File.SetUnixFileMode(path, Readable);
+		File.SetUnixFileMode(path, Readable);
 	}
 
 	public void CopyProgram(string from, string to)
 	{
 		var directory = Path.GetDirectoryName(to)!;
-		if (OperatingSystem.IsWindows())
-		{
-			Directory.CreateDirectory(directory);
-			File.Copy(from, to, overwrite: true);
-			return;
-		}
-
 		Directory.CreateDirectory(directory, Executable);
 		// A new file under the old name, so that a running program keeps its file.
 		var temporary = Path.Combine(directory, $".{Path.GetFileName(to)}.new");
 		File.Copy(from, temporary, overwrite: true);
 		File.SetUnixFileMode(temporary, Executable);
 		File.Move(temporary, to, overwrite: true);
+	}
+
+	public void Link(string path, string target)
+	{
+		// Something else of that name stays as it is.
+		if (new FileInfo(path) is { Exists: true, LinkTarget: null })
+			return;
+		File.Delete(path);
+		File.CreateSymbolicLink(path, target);
 	}
 }

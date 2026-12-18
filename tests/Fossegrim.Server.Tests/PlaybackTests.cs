@@ -19,22 +19,21 @@ public sealed class PlaybackTests : BotTest
 	[Fact]
 	public async Task EnqueuedLinkIsResolvingUntilItHasItsTitle()
 	{
-		var (server, bot, token) = await StartWithEvents();
+		var (server, bot) = await StartWithBot();
 		var release = server.Media.Hold(Zoo, "Me at the zoo", ZooLength);
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
+		await using var events = await EventClient.Connect(server);
 
 		using var response = await bot.Enqueue(Zoo);
 
 		Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
 		var itemId = (await response.Read<EnqueueResponse>()).ItemId;
-		var resolving = await events.Next<QueueChanged>();
-		Assert.Equal([new QueueItem(itemId, Zoo, null, null, "Test PC", QueueItemState.Resolving)], resolving.Queue);
+		var resolving = await events.Next<PlaylistChanged>();
+		Assert.Equal([new QueueItem(itemId, Zoo, null, null, "Web", QueueItemState.Resolving)], resolving.Queue);
 
 		release.SetResult();
 
-		var resolved = await events.Next<QueueChanged>();
-		Assert.Equal([new QueueItem(itemId, Zoo, "Me at the zoo", ZooLength, "Test PC", QueueItemState.Ready)], resolved.Queue);
+		var resolved = await events.Next<PlaylistChanged>();
+		Assert.Equal([new QueueItem(itemId, Zoo, "Me at the zoo", ZooLength, "Web", QueueItemState.Ready)], resolved.Queue);
 		Assert.True(resolved.Version > resolving.Version);
 		Assert.Equal(resolved.Queue, await bot.Queue());
 	}
@@ -69,29 +68,29 @@ public sealed class PlaybackTests : BotTest
 	}
 
 	[Fact]
-	public async Task PlayInTheChannelIsConfirmedInTheChannel()
+	public async Task AddInTheChannelIsConfirmedInTheChannel()
 	{
 		var (server, bot) = await StartWithBot();
 		server.Media.Add(Zoo, "Me at the zoo", ZooLength);
 		var connection = server.Voice.Connection;
 
-		connection.Say($"!play {Zoo}");
+		connection.Say($"!add {Zoo}");
 
-		Assert.Equal(new SentChat(ChatTarget.Channel.Instance, "Added: Me at the zoo (0:\u206019), position 1"), await connection.NextChat());
+		Assert.Equal(new SentChat(ChatTarget.Channel.Instance, "Added: Me at the zoo (0:\u206019), number 1 in the playlist"), await connection.NextChat());
 		var item = Assert.Single(await bot.Queue());
 		Assert.Equal(new QueueItem(item.Id, Zoo, "Me at the zoo", ZooLength, "Alice", QueueItemState.Ready), item);
 	}
 
 	[Fact]
-	public async Task PrivatePlayIsConfirmedPrivately()
+	public async Task PrivateAddIsConfirmedPrivately()
 	{
 		var (server, _) = await StartWithBot();
 		server.Media.Add(Zoo, "Me at the zoo", ZooLength);
 		var connection = server.Voice.Connection;
 
-		connection.Say($"!PLAY   {Zoo}  ", isPrivate: true);
+		connection.Say($"!ADD   {Zoo}  ", isPrivate: true);
 
-		Assert.Equal(new SentChat(new ChatTarget.User("7"), "Added: Me at the zoo (0:\u206019), position 1"), await connection.NextChat());
+		Assert.Equal(new SentChat(new ChatTarget.User("7"), "Added: Me at the zoo (0:\u206019), number 1 in the playlist"), await connection.NextChat());
 	}
 
 	[Fact]
@@ -123,9 +122,8 @@ public sealed class PlaybackTests : BotTest
 	[Fact]
 	public async Task LinkWithoutTrackIsRemovedWithANotification()
 	{
-		var (server, bot, token) = await StartWithEvents();
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
+		var (server, bot) = await StartWithBot();
+		await using var events = await EventClient.Connect(server);
 
 		using var response = await bot.Enqueue(Zoo);
 
@@ -148,21 +146,20 @@ public sealed class PlaybackTests : BotTest
 
 		connection.Say($"play {Zoo}");
 		connection.Say($"!exec {Zoo}");
-		connection.Say($"!play {Zoo}");
+		connection.Say($"!add {Zoo}");
 
-		Assert.Equal("Added: Me at the zoo (0:\u206019), position 1", (await connection.NextChat()).Text);
+		Assert.Equal("Added: Me at the zoo (0:\u206019), number 1 in the playlist", (await connection.NextChat()).Text);
 		Assert.Single(await bot.Queue());
 	}
 
 	[Fact]
 	public async Task IdleBotPlaysWhatIsAdded()
 	{
-		var (server, bot, token) = await StartWithEvents();
+		var (server, bot) = await StartWithBot();
 		var track = server.Media.Add(Zoo, "Me at the zoo", ZooLength);
 		await ConnectSuccessfully(server, bot);
 		var connection = server.Voice.Connection;
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
+		await using var events = await EventClient.Connect(server);
 
 		using var response = await bot.Enqueue(Zoo);
 		var itemId = (await response.Read<EnqueueResponse>()).ItemId;
@@ -175,15 +172,15 @@ public sealed class PlaybackTests : BotTest
 
 		connection.FakeAudio.Start();
 
-		Assert.Equal(new SentChat(ChatTarget.Channel.Instance, "Now playing: Me at the zoo, requested by Test PC"),
+		Assert.Equal(new SentChat(ChatTarget.Channel.Instance, "Now playing: Me at the zoo, requested by Web"),
 			await connection.NextChat());
 		Assert.Equal("Me at the zoo", await connection.NextDescription());
 		var playing = await bot.Plays(PlayerState.Playing);
-		var current = new QueueItem(itemId, Zoo, "Me at the zoo", ZooLength, "Test PC", QueueItemState.Ready);
-		Assert.Equal(new NowPlaying(PlayerState.Playing, current, 50, TimeSpan.Zero), playing.Player);
+		var current = new QueueItem(itemId, Zoo, "Me at the zoo", ZooLength, "Web", QueueItemState.Ready);
+		Assert.Equal(new NowPlaying(PlayerState.Playing, current, 50, TimeSpan.Zero, Contracts.RepeatMode.Off), playing.Player);
 		Assert.Empty(playing.Queue);
-		Assert.Equal(new NowPlaying(PlayerState.Starting, current, 50, TimeSpan.Zero), (await events.NextOf<NowPlayingChanged>()).Player);
-		Assert.Equal(new NowPlaying(PlayerState.Playing, current, 50, TimeSpan.Zero), (await events.NextOf<NowPlayingChanged>()).Player);
+		Assert.Equal(new NowPlaying(PlayerState.Starting, current, 50, TimeSpan.Zero, Contracts.RepeatMode.Off), (await events.NextOf<NowPlayingChanged>()).Player);
+		Assert.Equal(new NowPlaying(PlayerState.Playing, current, 50, TimeSpan.Zero, Contracts.RepeatMode.Off), (await events.NextOf<NowPlayingChanged>()).Player);
 	}
 
 	[Fact]
@@ -329,12 +326,5 @@ public sealed class PlaybackTests : BotTest
 		var state = await after.State();
 		Assert.Equal((PlayerState.Paused, Zoo, TimeSpan.FromSeconds(7)), (state.Player.State, state.Player.Current?.Link, state.Player.Position));
 		Assert.Equal([Next], state.Queue.Select(item => item.Link));
-	}
-
-	private async Task<(InMemoryServer Server, BotClient Bot, string Token)> StartWithEvents()
-	{
-		var server = StartServer();
-		var (owner, token) = await PairOwnerWithToken(server);
-		return (server, await BotClient.Create(server, owner, Settings), token);
 	}
 }

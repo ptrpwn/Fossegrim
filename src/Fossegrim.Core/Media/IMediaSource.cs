@@ -18,12 +18,19 @@ public interface IMediaSource
 	/// </summary>
 	/// <param name="query">A link the source accepts, or a search term (see <see cref="MediaSources.IsLink"/>).</param>
 	/// <exception cref="MediaException">Nothing could be found, or the source did not answer in time.</exception>
-	Task<IReadOnlyList<TrackInfo>> ResolveAsync(string query, int maxItems, CancellationToken cancellationToken);
+	Task<Resolution> ResolveAsync(string query, int maxItems, CancellationToken cancellationToken);
 
 	/// <summary>Where the audio of a track can be read right now. Called right before it plays, since such addresses expire.</summary>
 	/// <exception cref="MediaException">The track cannot be played.</exception>
 	Task<StreamInfo> GetStreamAsync(TrackInfo track, CancellationToken cancellationToken);
 }
+
+/// <summary>What a media source found for a query.</summary>
+/// <param name="Stream">
+/// Where the audio of the first track can be read, if the source learned that on the way. A track that plays at once then
+/// starts without asking the source a second time, which takes seconds.
+/// </param>
+public sealed record Resolution(IReadOnlyList<TrackInfo> Tracks, StreamInfo? Stream = null);
 
 /// <summary>What is known of a track before it plays.</summary>
 /// <param name="Source">The <see cref="IMediaSource.Id"/> of the source that found it.</param>

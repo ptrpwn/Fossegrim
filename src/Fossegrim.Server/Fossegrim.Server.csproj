@@ -9,11 +9,9 @@
         <IsPackable>false</IsPackable>
         <Version>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../../version.txt').Trim())</Version>
         <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-        <!-- The server has no files to serve and does not run in IIS. -->
+        <!-- The web interface is embedded below, and the server does not run in IIS. -->
         <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
         <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
-        <!-- For the calls into the C library that give the server of the app a session of its own. -->
-        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
     <!--
@@ -30,7 +28,6 @@
     <ItemGroup>
         <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15"/>
         <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.15"/>
-        <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15"/>
     </ItemGroup>
 
     <ItemGroup>
@@ -41,14 +38,15 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- How to install the server as a service, and the example unit for doing it by hand. -->
-        <None Include="../../INSTALL.md" Link="INSTALL.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
-        <None Include="fossegrim.service" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+        <EmbeddedResource Include="Web/Files/*" LogicalName="web/%(Filename)%(Extension)"/>
     </ItemGroup>
 
     <ItemGroup>
+        <!-- Linux with systemd only. -->
+        <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+            <_Parameter1>linux</_Parameter1>
+        </AssemblyAttribute>
         <InternalsVisibleTo Include="Fossegrim.Server.Tests"/>
-        <InternalsVisibleTo Include="Fossegrim.App.Tests"/>
     </ItemGroup>
 
 </Project>

@@ -14,6 +14,13 @@ public sealed class ChatTextsTests
 
 	private static readonly QueueItem Item = new(Guid.NewGuid(), Zoo.Link, new RequestedBy("alice-unique-id=", "Alice"), Zoo);
 
+	private static readonly string LongTitle = new('x', 400);
+
+	private static readonly QueueItem LongItem = Item with { Track = Zoo with { Title = LongTitle } };
+
+	private static readonly IReadOnlyList<string> UsageKeys =
+		[.. ChatTexts.Keys(Language.English).Where(key => key.StartsWith("Usage.", StringComparison.Ordinal)).Select(key => key["Usage.".Length..])];
+
 	/// <summary>Each kind of notice, and each reason and problem it can carry.</summary>
 	private static readonly ChatNotice[] Notices =
 	[
@@ -27,10 +34,22 @@ public sealed class ChatTextsTests
 		new ChatNotice.Current(new PlayerView(PlayerState.Idle, null, 50)),
 		new ChatNotice.Current(new PlayerView(PlayerState.Playing, Item, 50)),
 		new ChatNotice.Current(new PlayerView(PlayerState.Paused, Item with { Track = Zoo with { Duration = null } }, 50)),
-		new ChatNotice.Queue([], 0),
-		new ChatNotice.Queue([Item, Item with { Track = null }], 5),
+		new ChatNotice.Playlist(new PlaybackView(new PlayerView(PlayerState.Idle, null, 50), []), 1),
+		new ChatNotice.Playlist(new PlaybackView(new PlayerView(PlayerState.Playing, Item, 50), []), 1),
+		new ChatNotice.Playlist(new PlaybackView(new PlayerView(PlayerState.Idle, null, 50), [Item, Item with { Track = null }]), 1),
+		.. Enum.GetValues<RepeatMode>().Select(mode => new ChatNotice.Playlist(new PlaybackView(
+			new PlayerView(PlayerState.Paused, LongItem, 50) { Repeat = mode }, [.. Enumerable.Repeat(LongItem, 25)]), 2)),
+		new ChatNotice.History([]),
+		new ChatNotice.History([.. Enumerable.Repeat(new HistoryEntry(LongTitle, Zoo.Link, "Alice", DateTimeOffset.UnixEpoch), 10)]),
+		new ChatNotice.Found([Zoo, Zoo with { Title = LongTitle }, Zoo with { Duration = null }]),
+		new ChatNotice.PlaysNow(Zoo),
 		new ChatNotice.Help(),
-		new ChatNotice.PlayUsage(),
+		.. UsageKeys.Select(command => new ChatNotice.Usage(command)),
+		new ChatNotice.Moved(Item, 2),
+		new ChatNotice.Shuffled(3),
+		new ChatNotice.Cleared(3),
+		.. Enum.GetValues<RepeatMode>().Select(mode => new ChatNotice.Repeating(mode)),
+		new ChatNotice.WentTo(TimeSpan.FromSeconds(90)),
 		new ChatNotice.Paused(),
 		new ChatNotice.Resumed(),
 		new ChatNotice.Stopped(),
@@ -72,13 +91,12 @@ public sealed class ChatTextsTests
 		});
 	}
 
-	/// <summary>Refusals that only the app gets, never a chat command; they share one text.</summary>
-	private static readonly Refusal[] OnlyInTheApp =
+	/// <summary>Refusals that only the web interface gets, never a chat command; they share one text.</summary>
+	private static readonly Refusal[] OnlyInTheWebInterface =
 	[
 		Refusal.BotNotFound, Refusal.InvalidServerAddress, Refusal.InvalidNickname, Refusal.InvalidChannel,
-		Refusal.InvalidPassword, Refusal.InvalidIdentity, Refusal.DeviceNotFound, Refusal.InvalidDeviceName,
-		Refusal.OwnerCannotBeDemoted, Refusal.LastOwner, Refusal.InvalidPlaylistLimit, Refusal.InvalidToolPath,
-		Refusal.InvalidChatRoles, Refusal.InvalidPosition,
+		Refusal.InvalidPassword, Refusal.InvalidIdentity, Refusal.InvalidPlaylistLimit, Refusal.InvalidToolPath,
+		Refusal.InvalidChatRoles,
 	];
 
 	[Theory]
@@ -89,24 +107,28 @@ public sealed class ChatTextsTests
 		var texts = new ChatTexts();
 		var other = texts.Format(new ChatNotice.Refused(Refusal.InvalidIdentity), language);
 
-		Assert.All(Enum.GetValues<Refusal>().Except(OnlyInTheApp), reason =>
+		Assert.All(Enum.GetValues<Refusal>().Except(OnlyInTheWebInterface), reason =>
 			Assert.NotEqual(other, texts.Format(new ChatNotice.Refused(reason), language)));
-		Assert.All(OnlyInTheApp, reason => Assert.Equal(other, texts.Format(new ChatNotice.Refused(reason), language)));
+		Assert.All(OnlyInTheWebInterface, reason => Assert.Equal(other, texts.Format(new ChatNotice.Refused(reason), language)));
 	}
+
+	/// <summary>Help for a command, and what it says when it is used wrongly, needs a text for each command there is.</summary>
+	[Fact]
+	public void EveryCommandHasItsUsage() => Assert.Equal(ChatCommands.All.Order(), UsageKeys.Order());
 
 	[Fact]
 	public void GermanIsWrittenInGerman()
 	{
 		var texts = new ChatTexts();
 
-		Assert.Equal("Hinzugefügt: Me at the zoo (0:\u206019), Platz 3", texts.Format(new ChatNotice.Added(Zoo, 3), Language.German));
+		Assert.Equal("Hinzugefügt: Me at the zoo (0:\u206019), Nummer 3 in der Playlist", texts.Format(new ChatNotice.Added(Zoo, 3), Language.German));
 		Assert.Equal("Das darfst du nicht.", texts.Format(new ChatNotice.Refused(Refusal.Forbidden), Language.German));
 		Assert.Equal(
 			"Me at the zoo übersprungen: Der Stream ist abgebrochen.",
 			texts.Format(new ChatNotice.TrackFailed(Zoo, new MediaFailure(MediaProblem.StreamBroke, "The stream broke off.")), Language.German));
 		Assert.Equal(
-			"Warteschlange (1):\n1. Me at the zoo (0:\u206019), gewünscht von Alice",
-			texts.Format(new ChatNotice.Queue([Item], 1), Language.German));
+			"Gerade läuft nichts.\nDanach (1):\n1. Me at the zoo (0:\u206019), gewünscht von Alice",
+			texts.Format(new ChatNotice.Playlist(new PlaybackView(new PlayerView(PlayerState.Idle, null, 50), [Item]), 1), Language.German));
 	}
 
 	[Theory]
@@ -120,7 +142,7 @@ public sealed class ChatTextsTests
 
 		var text = texts.Format(new ChatNotice.Added(track, 1), Language.English);
 
-		Assert.Equal($"Added: Me at the zoo ({written}), position 1", text);
+		Assert.Equal($"Added: Me at the zoo ({written}), number 1 in the playlist", text);
 		Assert.DoesNotContain(":0", text, StringComparison.Ordinal);
 	}
 

@@ -1,17 +1,62 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Fossegrim.Core;
 using Fossegrim.Core.Bots;
+using Fossegrim.Core.Media;
+using Fossegrim.Core.Settings;
 
 namespace Fossegrim.Server.Chat;
 
 /// <summary>
-/// The chat commands of TeamSpeak users: turns each into the same use case as the API, and decides where the answer goes.
-/// Answers that come later, such as what was added, the bot gives by itself. Anything that is not a known command is ignored.
+/// The chat commands of TeamSpeak users: turns each into the same use case as the web interface, and decides where the
+/// answer goes. Answers that come later, such as what was added, the bot gives by itself. Anything that is not a known
+/// command is ignored, because other bots may listen as well.
 /// </summary>
-internal sealed partial class ChatCommands(BotService bots, ILogger<ChatCommands> logger) : IHostedService
+internal sealed partial class ChatCommands(
+	BotService bots, IServerSettingsStore settings, TimeProvider time, ILogger<ChatCommands> logger) : IHostedService
 {
-	/// <summary>How many items <c>!queue</c> shows.</summary>
-	private const int QueueShown = 10;
+	private const int SearchResults = 5;
+	private const int HistoryShown = 10;
+
+	/// <summary>By how much <c>!volume up</c> and <c>!volume down</c> change it.</summary>
+	private const int VolumeStep = 10;
+
+	/// <summary>How long the numbers of a search can be chosen from.</summary>
+	private static readonly TimeSpan ChoiceLifetime = TimeSpan.FromMinutes(10);
+
+	/// <summary>Every name of a command with the one the texts know it by.</summary>
+	private static readonly IReadOnlyDictionary<string, string> Names = new Dictionary<string, string>
+	{
+		["play"] = "play", ["p"] = "play",
+		["add"] = "add", ["a"] = "add",
+		["playnext"] = "playnext", ["addnext"] = "playnext", ["insert"] = "playnext",
+		["search"] = "search", ["find"] = "search",
+		["playlist"] = "playlist", ["list"] = "playlist", ["queue"] = "playlist", ["q"] = "playlist",
+		["next"] = "next", ["skip"] = "next", ["n"] = "next",
+		["previous"] = "previous", ["prev"] = "previous", ["back"] = "previous",
+		["jump"] = "jump", ["goto"] = "jump",
+		["pause"] = "pause",
+		["resume"] = "resume", ["unpause"] = "resume", ["continue"] = "resume",
+		["stop"] = "stop",
+		["np"] = "np", ["song"] = "np", ["playing"] = "np", ["nowplaying"] = "np", ["current"] = "np",
+		["seek"] = "seek",
+		["volume"] = "volume", ["vol"] = "volume", ["v"] = "volume",
+		["repeat"] = "repeat", ["loop"] = "repeat",
+		["remove"] = "remove", ["rm"] = "remove", ["delete"] = "remove",
+		["move"] = "move", ["mv"] = "move",
+		["shuffle"] = "shuffle", ["mix"] = "shuffle",
+		["clear"] = "clear",
+		["history"] = "history",
+		["come"] = "come", ["join"] = "come",
+		["home"] = "home", ["leave"] = "home",
+		["help"] = "help", ["commands"] = "help",
+	};
+
+	/// <summary>What the last search of each TeamSpeak user found, to choose from.</summary>
+	private readonly ConcurrentDictionary<(Guid Bot, string User), Choice> choices = new();
+
+	/// <summary>The commands, by the names the texts know them by.</summary>
+	internal static IEnumerable<string> All => Names.Values.Distinct();
 
 	public Task StartAsync(CancellationToken cancellationToken)
 	{
@@ -27,40 +72,182 @@ internal sealed partial class ChatCommands(BotService bots, ILogger<ChatCommands
 
 	private void OnMessage(Guid bot, ChatMessage message)
 	{
-		if (Parse(message.Text) is not { Command: var name, Argument: var argument }
+		if (Parse(message.Text) is not { Command: var typed, Argument: var argument }
+			|| !Names.TryGetValue(typed, out var name)
 			|| bots.ChatRequester(bot, message.Sender) is not Result<Requester>.Ok(var requester))
 			return;
-		var command = new Command(bot, requester, ChatOrigin.Of(message));
-		Task<Reply?>? handling = name switch
-		{
-			"play" => Play(command, argument),
-			"queue" => Show(command, playback => new Reply(command.Origin.Private,
-				new ChatNotice.Queue([.. playback.Queue.Take(QueueShown)], playback.Queue.Count))),
-			"np" => Show(command, playback => new Reply(command.Origin.Answer, new ChatNotice.Current(playback.Player))),
-			"help" => Task.FromResult<Reply?>(new Reply(command.Origin.Private, new ChatNotice.Help())),
-			"pause" => Done(command, bots.Pause(bot, command.By), new ChatNotice.Paused()),
-			"resume" => Done(command, bots.Play(bot, command.By), new ChatNotice.Resumed()),
-			"skip" => Skip(command),
-			"volume" => Volume(command, argument),
-			"remove" => Remove(command, argument),
-			"stop" => Done(command, bots.Stop(bot, command.By), new ChatNotice.Stopped()),
-			_ => null,
-		};
-		if (handling is not null)
-			_ = Run(bot, handling);
+		_ = Run(bot, Handle(name, argument, new Command(bot, requester, ChatOrigin.Of(message), message.Sender)));
 	}
 
+	private Task<Reply?> Handle(string name, string argument, Command command) => name switch
+	{
+		"play" => argument.Length == 0 ? Resume(command) : Play(command, argument),
+		"add" => Enqueue(command, name, argument, Placement.Last),
+		"playnext" => Enqueue(command, name, argument, Placement.Next),
+		"search" => Search(command, argument),
+		"playlist" => Show(command, playback =>
+			new Reply(command.Origin.Private, new ChatNotice.Playlist(playback, Number(argument) ?? 1))),
+		"next" => Next(command),
+		"previous" => Starts(command, bots.Previous(command.Bot, command.By), player => player.Current?.Track),
+		"jump" => Number(argument) is { } number
+			? Starts(command, bots.JumpAt(command.Bot, number, command.By), item => item.Track)
+			: Misused(command, name),
+		"pause" => Done(command, bots.Pause(command.Bot, command.By), new ChatNotice.Paused()),
+		"resume" => Resume(command),
+		"stop" => Done(command, bots.Stop(command.Bot, command.By), new ChatNotice.Stopped()),
+		"np" => Show(command, playback => new Reply(command.Origin.Answer, new ChatNotice.Current(playback.Player))),
+		"seek" => Seek(command, argument),
+		"volume" => Volume(command, argument),
+		"repeat" => Repeat(command, argument),
+		"remove" => Number(argument) is { } number
+			? Done(command, bots.RemoveAt(command.Bot, number, command.By), removed => new ChatNotice.Removed(removed))
+			: Misused(command, name, RequesterRole.Listener),
+		"move" => Move(command, argument),
+		"shuffle" => Done(command, bots.Shuffle(command.Bot, command.By), count => new ChatNotice.Shuffled(count)),
+		"clear" => Done(command, bots.Clear(command.Bot, command.By), count => new ChatNotice.Cleared(count)),
+		"history" => Task.FromResult<Reply?>(bots.History(command.Bot, command.By) switch
+		{
+			Result<IReadOnlyList<HistoryEntry>>.Ok(var all) =>
+				new Reply(command.Origin.Private, new ChatNotice.History([.. all.Take(HistoryShown)])),
+			Result<IReadOnlyList<HistoryEntry>>.Refused(var reason) => command.Refused(reason),
+			_ => null,
+		}),
+		"come" => Moves(command, bots.Come(command.Bot, command.Sender, command.By)),
+		"home" => Moves(command, bots.GoHome(command.Bot, command.By)),
+		"help" => Names.TryGetValue(argument.TrimStart('!').ToLowerInvariant(), out var about)
+			? Usage(command, about)
+			: Task.FromResult<Reply?>(new Reply(command.Origin.Private, new ChatNotice.Help())),
+		_ => Task.FromResult<Reply?>(null),
+	};
+
+	/// <summary>A number stands for what a search found before, or else for an item of the playlist.</summary>
+	private Task<Reply?> Play(Command command, string query) =>
+		Number(query) is { } number && Chosen(command, number) is null
+			&& bots.Playback(command.Bot, command.By) is Result<PlaybackView>.Ok(var playback)
+			&& number >= 1 && number <= playback.Queue.Count
+			? Handle("jump", query, command)
+			: Enqueue(command, "play", query, Placement.Now);
+
 	/// <summary>The bot confirms the item itself once it is resolved.</summary>
-	private async Task<Reply?> Play(Command command, string query)
+	private async Task<Reply?> Enqueue(Command command, string name, string query, Placement placement)
 	{
 		if (query.Length == 0)
-			return bots.MayEnqueue(command.Bot, command.By) is { } refusal
-				? command.Refused(refusal)
-				: new Reply(command.Origin.Private, new ChatNotice.PlayUsage());
-		return await bots.Enqueue(command.Bot, query, command.By, command.Origin) is Result<Guid>.Refused(var reason)
+			return bots.MayEnqueue(command.Bot, command.By) is { } refusal ? command.Refused(refusal) : await Usage(command, name);
+		if (Number(query) is { } number && Chosen(command, number) is { } chosen)
+			query = chosen.Link;
+		return await bots.Enqueue(command.Bot, query, placement, command.By, command.Origin) is Result<Guid>.Refused(var reason)
 			? command.Refused(reason)
 			: null;
 	}
+
+	private async Task<Reply?> Search(Command command, string term)
+	{
+		if (term.Length == 0 || MediaSources.IsLink(term))
+			return await Usage(command, "search");
+		switch (await bots.Search(command.Bot, term, SearchResults, command.By))
+		{
+		case Result<IReadOnlyList<TrackInfo>>.Ok(var found):
+			foreach (var (user, old) in choices)
+				if (time.GetElapsedTime(old.FoundAt) >= ChoiceLifetime)
+					choices.TryRemove(user, out _);
+			choices[(command.Bot, command.By.Id)] = new Choice(found, time.GetTimestamp());
+			return new Reply(command.Origin.Private, new ChatNotice.Found(found));
+		case Result<IReadOnlyList<TrackInfo>>.Refused(var reason):
+			return command.Refused(reason);
+		default:
+			return null;
+		}
+	}
+
+	/// <summary>The track with this number in what the user searched for last, if that is not long ago.</summary>
+	private TrackInfo? Chosen(Command command, int number) =>
+		choices.TryGetValue((command.Bot, command.By.Id), out var choice) && time.GetElapsedTime(choice.FoundAt) < ChoiceLifetime
+			? choice.Tracks.ElementAtOrDefault(number - 1)
+			: null;
+
+	private async Task<Reply?> Resume(Command command)
+	{
+		if (bots.Playback(command.Bot, command.By) is not Result<PlaybackView>.Ok({ Player: var before }))
+			return null;
+		return before.State switch
+		{
+			PlayerState.Paused => await Done(command, bots.Play(command.Bot, command.By), new ChatNotice.Resumed()),
+			PlayerState.Idle => await Starts(command, bots.Play(command.Bot, command.By), player => player.Current?.Track),
+			_ => await Done(command, bots.Play(command.Bot, command.By), player => new ChatNotice.Current(player)),
+		};
+	}
+
+	private async Task<Reply?> Next(Command command) => await bots.SkipCurrent(command.Bot, command.By) switch
+	{
+		Result<SkippedItem>.Ok({ Item: { } skipped }) => new Reply(command.Origin.Answer, new ChatNotice.Skipped(skipped)),
+		Result<SkippedItem>.Refused(var reason) => command.Refused(reason),
+		_ => null,
+	};
+
+	/// <summary><c>1:30</c> or <c>90</c> from the start; <c>+30</c> and <c>-10</c> from where it is.</summary>
+	private Task<Reply?> Seek(Command command, string argument)
+	{
+		var sign = argument.StartsWith('-') ? -1 : 1;
+		var relative = argument.StartsWith('+') || argument.StartsWith('-');
+		return Time(relative ? argument[1..] : argument) is { } length
+			? Done(command, bots.SeekCurrent(command.Bot, sign * length, !relative, command.By),
+				player => new ChatNotice.WentTo(player.Position))
+			: Misused(command, "seek");
+	}
+
+	/// <summary><c>40</c> sets it; <c>+10</c>, <c>-10</c>, <c>up</c> and <c>down</c> change it; alone it says what it is.</summary>
+	private Task<Reply?> Volume(Command command, string argument)
+	{
+		if (argument.Length == 0)
+			return Show(command, playback => new Reply(command.Origin.Answer, new ChatNotice.VolumeSet(playback.Player.Volume)));
+		int? change = argument.ToLowerInvariant() switch
+		{
+			"up" => VolumeStep,
+			"down" => -VolumeStep,
+			['+', .. var louder] => Number(louder),
+			['-', .. var quieter] => -Number(quieter),
+			_ => null,
+		};
+		// What is no number is refused like any volume outside the range, once the requester may set it.
+		return Done(command,
+			change is { } by
+				? bots.ChangeVolume(command.Bot, by, command.By)
+				: bots.SetVolume(command.Bot, Number(argument.TrimEnd('%')) ?? -1, command.By),
+			player => new ChatNotice.VolumeSet(player.Volume));
+	}
+
+	/// <summary>Alone it turns repeating everything on, or repeating off.</summary>
+	private Task<Reply?> Repeat(Command command, string argument)
+	{
+		if (bots.Playback(command.Bot, command.By) is not Result<PlaybackView>.Ok({ Player.Repeat: var now }))
+			return Task.FromResult<Reply?>(null);
+		RepeatMode? mode = argument.ToLowerInvariant() switch
+		{
+			"" => now == RepeatMode.Off ? RepeatMode.All : RepeatMode.Off,
+			"off" or "none" or "aus" => RepeatMode.Off,
+			"one" or "track" or "song" or "single" or "eins" => RepeatMode.One,
+			"all" or "playlist" or "queue" or "on" or "alle" => RepeatMode.All,
+			_ => null,
+		};
+		return mode is { } wanted
+			? Done(command, bots.SetRepeat(command.Bot, wanted, command.By), new ChatNotice.Repeating(wanted))
+			: Misused(command, "repeat");
+	}
+
+	private Task<Reply?> Move(Command command, string argument) =>
+		argument.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) is [var from, var to]
+			&& Number(from) is { } number && Number(to) is { } target and >= 1
+			? Done(command, bots.MoveAt(command.Bot, number, target, command.By), moved => new ChatNotice.Moved(moved, target))
+			: Misused(command, "move");
+
+	/// <summary>Explains a command that was used in a way that means nothing, unless the requester may not use it at all.</summary>
+	private Task<Reply?> Misused(Command command, string name, RequesterRole minimum = RequesterRole.DJ) =>
+		bots.MayControl(command.Bot, minimum, command.By) is { } refusal
+			? Task.FromResult<Reply?>(command.Refused(refusal))
+			: Usage(command, name);
+
+	private static Task<Reply?> Usage(Command command, string name) =>
+		Task.FromResult<Reply?>(new Reply(command.Origin.Private, new ChatNotice.Usage(name)));
 
 	/// <summary>Answers from what plays and what follows.</summary>
 	private Task<Reply?> Show(Command command, Func<PlaybackView, Reply> answer) =>
@@ -70,20 +257,6 @@ internal sealed partial class ChatCommands(BotService bots, ILogger<ChatCommands
 			Result<PlaybackView>.Refused(var reason) => command.Refused(reason),
 			_ => null,
 		});
-
-	/// <summary>Numbered as <c>!queue</c> shows the queue. What is no number is not found either.</summary>
-	private Task<Reply?> Remove(Command command, string argument) =>
-		Done(command, bots.RemoveAt(command.Bot, NumberOr(argument, 0), command.By), removed => new ChatNotice.Removed(removed));
-
-	/// <summary>What is no number is refused like any volume outside the range, once the requester may set it.</summary>
-	private Task<Reply?> Volume(Command command, string argument)
-	{
-		var volume = NumberOr(argument, -1);
-		return Done(command, bots.SetVolume(command.Bot, volume, command.By), new ChatNotice.VolumeSet(volume));
-	}
-
-	private Task<Reply?> Skip(Command command) =>
-		Done(command, bots.SkipCurrent(command.Bot, command.By), skipped => new ChatNotice.Skipped(skipped));
 
 	/// <summary>Confirms a command where it came from.</summary>
 	private static Task<Reply?> Done<T>(Command command, Task<Result<T>> running, ChatNotice confirmation) =>
@@ -98,9 +271,33 @@ internal sealed partial class ChatCommands(BotService bots, ILogger<ChatCommands
 			_ => null,
 		};
 
-	/// <summary>A whole number of digits only, or the fallback.</summary>
-	private static int NumberOr(string argument, int fallback) =>
-		int.TryParse(argument, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : fallback;
+	/// <summary>Confirms what starts now, unless the channel reads that anyway when it does.</summary>
+	private async Task<Reply?> Starts<T>(Command command, Task<Result<T>> running, Func<T, TrackInfo?> starting) =>
+		await running switch
+		{
+			Result<T>.Ok(var value) when starting(value) is { } track
+				&& (command.Origin.Answer is not ChatTarget.Channel || !settings.Load().NowPlayingMessage) =>
+				new Reply(command.Origin.Answer, new ChatNotice.PlaysNow(track)),
+			Result<T>.Refused(var reason) => command.Refused(reason),
+			_ => null,
+		};
+
+	/// <summary>Everyone sees the bot move, so only a refusal is told.</summary>
+	private static async Task<Reply?> Moves(Command command, Task<Result<BotState>> running) =>
+		await running is Result<BotState>.Refused(var reason) ? command.Refused(reason) : null;
+
+	/// <summary>A whole number of digits only; <c>null</c> for anything else.</summary>
+	private static int? Number(string text) =>
+		int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
+
+	/// <summary>Seconds, <c>m:ss</c> or <c>h:mm:ss</c>; <c>null</c> for anything else.</summary>
+	private static TimeSpan? Time(string text)
+	{
+		var parts = text.Split(':').Select(Number).ToList();
+		if (parts.Count > 3 || parts.Contains(null) || parts.Skip(1).Any(part => part >= 60))
+			return null;
+		return TimeSpan.FromSeconds(parts.Aggregate(0L, (seconds, part) => seconds * 60 + part!.Value));
+	}
 
 	/// <summary>The name of the command in lower case and the rest of the message.</summary>
 	private static (string Command, string Argument)? Parse(string text)
@@ -131,11 +328,13 @@ internal sealed partial class ChatCommands(BotService bots, ILogger<ChatCommands
 	private partial void LogFailed(Exception exception);
 
 	/// <summary>One chat command to one bot.</summary>
-	private sealed record Command(Guid Bot, Requester By, ChatOrigin Origin)
+	private sealed record Command(Guid Bot, Requester By, ChatOrigin Origin, ChatSender Sender)
 	{
 		/// <summary>Refusals go to the requester alone.</summary>
 		public Reply Refused(Refusal reason) => new(Origin.Private, new ChatNotice.Refused(reason));
 	}
 
 	private sealed record Reply(ChatTarget Target, ChatNotice Notice);
+
+	private sealed record Choice(IReadOnlyList<TrackInfo> Tracks, long FoundAt);
 }

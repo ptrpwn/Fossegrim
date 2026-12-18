@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 namespace Fossegrim.Server.Installation;
 
 /// <summary>What a command printed and how it ended.</summary>
@@ -14,16 +12,11 @@ internal sealed record CommandResult(int ExitCode, string Output)
 /// </summary>
 internal interface IOperatingSystem
 {
-	OSPlatform Platform { get; }
-
-	/// <summary>Whether this process runs as root or as an administrator with full rights.</summary>
-	bool HasAdminRights { get; }
+	/// <summary>Whether this process runs as root.</summary>
+	bool IsRoot { get; }
 
 	/// <summary>The executable of this program, or <c>null</c> when it does not consist of one file.</summary>
 	string? ProgramFile { get; }
-
-	/// <summary>Where install-service puts the program.</summary>
-	string InstalledProgramFile { get; }
 
 	/// <summary>
 	/// Runs a command and waits for its end. Its output contains standard output and standard error. A command that runs
@@ -32,9 +25,24 @@ internal interface IOperatingSystem
 	/// <exception cref="CommandException">The command does not exist, ran too long or printed too much.</exception>
 	CommandResult Run(string program, params string[] arguments);
 
-	/// <summary>Writes a file that everybody may read and only an administrator may change.</summary>
+	/// <summary>Writes a file that everybody may read and only root may change.</summary>
 	void WriteFile(string path, string content);
 
 	/// <summary>Replaces the installed program with this one, even while the old one runs.</summary>
 	void CopyProgram(string from, string to);
+
+	/// <summary>Makes a command of the program, so that it can be called by its name.</summary>
+	void Link(string path, string target);
+}
+
+internal static class OperatingSystemCommands
+{
+	/// <summary>Runs a command that has to succeed.</summary>
+	public static void Require(this IOperatingSystem system, string program, params string[] arguments)
+	{
+		var result = system.Run(program, arguments);
+		if (!result.Succeeded)
+			throw new CommandException(
+				$"{program} {string.Join(' ', arguments)} failed with exit code {result.ExitCode}: {result.Output}".TrimEnd(' ', ':'));
+	}
 }

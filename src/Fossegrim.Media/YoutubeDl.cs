@@ -31,11 +31,7 @@ internal sealed class YoutubeDl(IProcessRunner runner, MediaTools tools)
 	// Lists the videos of a playlist with title and duration, without looking up each of them.
 	private const string FlatPlaylist = "--flat-playlist";
 
-	/// <summary>What yt-dlp knows about one video.</summary>
-	public Task<JsonYtdlDump> GetSingleVideo(string link, CancellationToken cancellationToken) =>
-		Run([.. Options, "--dump-single-json", "--", link], TrackLimits, cancellationToken);
-
-	/// <summary>Like <see cref="GetSingleVideo"/>, with the address of the best audio stream in <see cref="JsonYtdlDump.url"/>.</summary>
+	/// <summary>What yt-dlp knows about one video, with the address of the best audio stream in <see cref="JsonYtdlDump.url"/>.</summary>
 	public Task<JsonYtdlDump> GetAudioStream(string link, CancellationToken cancellationToken) =>
 		Run([.. Options, .. AudioFormat, "--dump-single-json", "--", link], TrackLimits, cancellationToken);
 

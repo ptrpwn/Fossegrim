@@ -1,9 +1,10 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
 namespace Fossegrim.Server.Tests;
 
-public sealed class FirstStartTests : ServerTest
+public sealed partial class FirstStartTests : ServerTest
 {
 	[Fact]
 	public void CreatesDatabaseAndSecretsFolder()
@@ -15,50 +16,27 @@ public sealed class FirstStartTests : ServerTest
 	}
 
 	[Fact]
-	public void PrintsPairingLink()
+	public async Task TellsWhereItIsAndGivesAPassword()
 	{
 		var server = StartServer();
 
-		Assert.Matches(@"fossegrim://127\.0\.0\.1:5443/pair\?code=[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}\s", server.Output);
+		Assert.Contains("Open http://192.0.2.7:", server.Output);
+		using var response = await InMemoryServer.SignIn(server.CreatePageClient(), PasswordIn(server.Output));
+		Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 	}
 
 	[Fact]
-	public async Task DevicesSurviveARestartAndNoNewLinkIsPrinted()
+	public async Task PasswordAndLoginsSurviveARestart()
 	{
 		var first = StartServer();
-		var pairing = await first.Pair(first.PrintedCode());
+		var password = PasswordIn(first.Output);
 		first.Dispose();
 
 		var second = StartServer();
 
-		Assert.True(await second.Accepts(pairing.Token));
-		Assert.DoesNotContain("fossegrim://", second.Output);
-	}
-
-	[Fact]
-	public async Task CodeOfThePairCommandSurvivesARestart()
-	{
-		var first = StartServer();
-		await first.Pair(first.PrintedCode());
-		var code = await PairCommandCode();
-		first.Dispose();
-
-		using var response = await StartServer().PostPairing(code);
-
-		Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-	}
-
-	[Fact]
-	public async Task RestartBeforePairingReplacesTheLink()
-	{
-		var first = StartServer();
-		var oldCode = first.PrintedCode();
-		first.Dispose();
-		var second = StartServer();
-
-		using var old = await second.PostPairing(oldCode);
-		Assert.Equal(HttpStatusCode.Forbidden, old.StatusCode);
-		await second.Pair(second.PrintedCode());
+		Assert.DoesNotContain("Password", second.Output, StringComparison.Ordinal);
+		using var response = await InMemoryServer.SignIn(second.CreatePageClient(), password);
+		Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 	}
 
 	[Fact]
@@ -67,7 +45,8 @@ public sealed class FirstStartTests : ServerTest
 		Directory.CreateDirectory(DataDirectory);
 		File.Create(DatabaseFile).Dispose();
 
-		Assert.NotEmpty(StartServer().PrintedCode());
+		StartServer();
+
 		Assert.NotEqual(0L, SchemaVersion);
 	}
 
@@ -78,38 +57,63 @@ public sealed class FirstStartTests : ServerTest
 		SchemaVersion = 1000;
 
 		var server = await CommandRun.Start(["--data-dir", DataDirectory], Clock);
-		var pair = await CommandRun.Start(["pair", "--data-dir", DataDirectory], Clock);
+		var setPassword = await CommandRun.Start(["set-password", "--data-dir", DataDirectory], Clock);
 
 		Assert.Equal(1, server.ExitCode);
-		Assert.Equal(1, pair.ExitCode);
+		Assert.Equal(1, setPassword.ExitCode);
 		Assert.Contains("newer version", server.Error);
 		Assert.Equal(1000L, SchemaVersion);
 	}
 
+	/// <summary>The original goes on with scripts of its own after the ones both have.</summary>
 	[Fact]
-	public async Task OnlyHashesOfTokenAndCodeAreStored()
+	public async Task DatabaseOfALaterOriginalIsRefused()
+	{
+		StartServer().Dispose();
+		Sql("PRAGMA application_id = 0");
+
+		var server = await CommandRun.Start(["--data-dir", DataDirectory], Clock);
+
+		Assert.Equal(1, server.ExitCode);
+		Assert.Contains("original Fossegrim", server.Error);
+	}
+
+	/// <summary>The last schema of the original that this fork knows, with a bot in it.</summary>
+	[Fact]
+	public async Task DatabaseOfTheOriginalIsTakenOver()
+	{
+		Directory.CreateDirectory(DataDirectory);
+		Sql(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Recorded/original-0.13.sql"),
+			TestContext.Current.CancellationToken));
+
+		var server = StartServer();
+
+		using var client = server.CreateSignedInClient();
+		var bot = Assert.Single(await client.Get<Contracts.BotSummary[]>("/api/v1/bots"));
+		Assert.Equal("Music", bot.Nickname);
+		var state = await client.Get<Contracts.BotState>($"/api/v1/bots/{bot.Id}/state");
+		Assert.Equal("Me at the zoo", Assert.Single(state.Queue).Title);
+		Assert.Empty(state.Played);
+	}
+
+	[Fact]
+	public async Task OnlyHashesOfPasswordAndLoginAreStored()
 	{
 		var server = StartServer();
-		var pairing = await server.Pair(server.PrintedCode());
-		var openCode = await PairCommandCode();
+		var password = PasswordIn(server.Output);
+		var login = server.NewLogin();
 
 		foreach (var file in Directory.EnumerateFiles(DataDirectory, "*", SearchOption.AllDirectories))
 		{
 			var content = await ReadWhileTheServerRuns(file, System.Text.Encoding.Latin1);
-			Assert.DoesNotContain(pairing.Token, content);
-			Assert.DoesNotContain(openCode, content);
-			Assert.DoesNotContain(openCode.Replace("-", ""), content);
+			Assert.DoesNotContain(password, content);
+			Assert.DoesNotContain(login, content);
 		}
 	}
 
 	[Fact]
 	public void OnlyTheServerUserCanReadTheData()
 	{
-		if (OperatingSystem.IsWindows())
-		{
-			Assert.Skip("Unix file modes");
-			return;
-		}
 		StartServer();
 
 		AssertPrivate(new DirectoryInfo(DataDirectory));
@@ -120,11 +124,6 @@ public sealed class FirstStartTests : ServerTest
 	[Fact]
 	public void LoosePermissionsAreTightenedOnStart()
 	{
-		if (OperatingSystem.IsWindows())
-		{
-			Assert.Skip("Unix file modes");
-			return;
-		}
 		const UnixFileMode everyone = (UnixFileMode)0b111_111_111;
 		Directory.CreateDirectory(SecretsDirectory);
 		File.SetUnixFileMode(SecretsDirectory, everyone);
@@ -135,6 +134,14 @@ public sealed class FirstStartTests : ServerTest
 
 		AssertPrivate(new DirectoryInfo(SecretsDirectory));
 		AssertPrivate(new FileInfo(DatabaseFile));
+	}
+
+	/// <summary>The password that the server, set-password or install-service printed.</summary>
+	internal static string PasswordIn(string output)
+	{
+		var match = PrintedPassword().Match(output);
+		Assert.True(match.Success, $"There is no password in: {output}");
+		return match.Groups[1].Value;
 	}
 
 	private string DatabaseFile => Path.Combine(DataDirectory, "fossegrim.db");
@@ -161,4 +168,7 @@ public sealed class FirstStartTests : ServerTest
 		const UnixFileMode othersAndGroup = (UnixFileMode)0b000_111_111;
 		Assert.Equal((UnixFileMode)0, entry.UnixFileMode & othersAndGroup);
 	}
+
+	[GeneratedRegex(@"Password:\s+([a-z2-9]{4}(?:-[a-z2-9]{4}){3})\b")]
+	private static partial Regex PrintedPassword();
 }

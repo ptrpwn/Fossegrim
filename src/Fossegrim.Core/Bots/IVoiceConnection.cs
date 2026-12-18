@@ -48,6 +48,16 @@ public interface IVoiceConnection
 	/// <exception cref="VoiceConnectionException">The server did not take it, for example for a missing permission.</exception>
 	Task SetDescriptionAsync(string text, CancellationToken cancellationToken);
 
+	/// <summary>Goes to the channel a user is in. Does nothing while not connected.</summary>
+	/// <param name="clientId">See <see cref="ChatSender.ClientId"/>.</param>
+	/// <exception cref="VoiceConnectionException">The user is not there any more, or the server does not let the bot in.</exception>
+	Task JoinUserAsync(string clientId, CancellationToken cancellationToken);
+
+	/// <summary>Goes to a channel. Does nothing while not connected.</summary>
+	/// <param name="channel">Path or ID of the channel; <c>null</c> for the default channel of the server.</param>
+	/// <exception cref="VoiceConnectionException">There is no such channel, or the server does not let the bot in.</exception>
+	Task JoinChannelAsync(string? channel, Secret? password, CancellationToken cancellationToken);
+
 	/// <summary>The server groups that users of the voice server can be in, as far as it told; empty while not connected.</summary>
 	Task<IReadOnlyList<ServerGroup>> ServerGroupsAsync(CancellationToken cancellationToken);
 

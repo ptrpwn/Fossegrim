@@ -1,6 +1,0 @@
-<Project>
-
-    <!-- Avalonia's build would send statistics about the build machine on every build. -->
-    <Target Name="AvaloniaStats"/>
-
-</Project>

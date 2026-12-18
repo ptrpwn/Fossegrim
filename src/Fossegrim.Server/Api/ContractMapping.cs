@@ -6,26 +6,6 @@ namespace Fossegrim.Server.Api;
 
 internal static class ContractMapping
 {
-	public static Contracts.DeviceRole ToContract(this Core.Devices.DeviceRole role) => role switch
-	{
-		Core.Devices.DeviceRole.Owner => Contracts.DeviceRole.Owner,
-		Core.Devices.DeviceRole.Operator => Contracts.DeviceRole.Operator,
-		_ => throw new ArgumentOutOfRangeException(nameof(role), role, null),
-	};
-
-	public static Core.Devices.DeviceRole ToCore(this Contracts.DeviceRole role) => role switch
-	{
-		Contracts.DeviceRole.Owner => Core.Devices.DeviceRole.Owner,
-		Contracts.DeviceRole.Operator => Core.Devices.DeviceRole.Operator,
-		_ => throw new ArgumentOutOfRangeException(nameof(role), role, null),
-	};
-
-	public static Contracts.DeviceList ToContract(this Core.Devices.DeviceList list) =>
-		new(list.Version, list.Devices.Select(ToContract).ToList());
-
-	public static Contracts.PairedDevice ToContract(this Core.Devices.Device device) =>
-		new(device.Id, device.Name, device.Role.ToContract(), device.CreatedAt, device.LastSeen);
-
 	public static Contracts.YtDlpSettings ToContract(this Core.Settings.ToolSettings tools) => new(
 		tools.YtDlp switch
 		{
@@ -118,13 +98,13 @@ internal static class ContractMapping
 
 	public static Contracts.BotState ToContract(this Core.Bots.BotState state) =>
 		new(state.Id, state.Version, state.Nickname, state.Connection.ToContract(), state.Player.ToContract(),
-			state.Queue.ToContract());
+			state.Queue.ToContract(), state.Played.ToContract());
 
 	public static IReadOnlyList<Contracts.QueueItem> ToContract(this IReadOnlyList<Core.Bots.QueueItem> queue) =>
 		queue.Select(ToContract).ToList();
 
 	public static Contracts.NowPlaying ToContract(this Core.Bots.PlayerView player) =>
-		new(player.State.ToContract(), player.Current?.ToContract(), player.Volume, player.Position);
+		new(player.State.ToContract(), player.Current?.ToContract(), player.Volume, player.Position, player.Repeat.ToContract());
 
 	public static Contracts.HistoryEntry ToContract(this Core.Bots.HistoryEntry entry) =>
 		new(entry.Title, entry.Link, entry.RequestedBy, entry.PlayedAt);
@@ -136,6 +116,30 @@ internal static class ContractMapping
 		item.Track?.Duration,
 		item.RequestedBy.Name,
 		item.IsResolved ? Contracts.QueueItemState.Ready : Contracts.QueueItemState.Resolving);
+
+	private static Contracts.RepeatMode ToContract(this Core.Bots.RepeatMode mode) => mode switch
+	{
+		Core.Bots.RepeatMode.Off => Contracts.RepeatMode.Off,
+		Core.Bots.RepeatMode.One => Contracts.RepeatMode.One,
+		Core.Bots.RepeatMode.All => Contracts.RepeatMode.All,
+		_ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
+	};
+
+	/// <summary>.NET's converter for enums also takes numbers that stand for no mode; they count as the first one.</summary>
+	public static Core.Bots.RepeatMode ToCore(this Contracts.RepeatMode mode) => mode switch
+	{
+		Contracts.RepeatMode.One => Core.Bots.RepeatMode.One,
+		Contracts.RepeatMode.All => Core.Bots.RepeatMode.All,
+		_ => Core.Bots.RepeatMode.Off,
+	};
+
+	/// <inheritdoc cref="ToCore(Contracts.RepeatMode)"/>
+	public static Core.Bots.Placement ToCore(this Contracts.Placement placement) => placement switch
+	{
+		Contracts.Placement.Next => Core.Bots.Placement.Next,
+		Contracts.Placement.Now => Core.Bots.Placement.Now,
+		_ => Core.Bots.Placement.Last,
+	};
 
 	private static Contracts.PlayerState ToContract(this Core.Bots.PlayerState state) => state switch
 	{

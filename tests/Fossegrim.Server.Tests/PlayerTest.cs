@@ -32,13 +32,6 @@ public abstract class PlayerTest : BotTest
 		return item;
 	}
 
-	private protected async Task<(InMemoryServer Server, BotClient Bot, string Token)> StartWithEvents()
-	{
-		var server = StartServer();
-		var (owner, token) = await PairOwnerWithToken(server);
-		return (server, await BotClient.Create(server, owner, Settings), token);
-	}
-
 	/// <summary>Adds a link to the queue from the API and waits until it is resolved.</summary>
 	private protected static async Task<Guid> Queued(InMemoryServer server, BotClient bot, string link, string title)
 	{

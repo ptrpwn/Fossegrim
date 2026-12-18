@@ -10,7 +10,6 @@
 
     <ItemGroup>
         <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15"/>
-        <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.15"/>
         <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.1"/>
         <PackageReference Include="xunit.v3" Version="4.0.4"/>
     </ItemGroup>
@@ -22,6 +21,14 @@
     <ItemGroup>
         <ProjectReference Include="..\..\src\Fossegrim.Server\Fossegrim.Server.csproj"/>
         <ProjectReference Include="..\TSLib.Testing\TSLib.Testing.csproj"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The server is for Linux only. -->
+        <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+            <_Parameter1>linux</_Parameter1>
+        </AssemblyAttribute>
+        <None Include="Recorded/*" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
     <!-- GitHub with the recorded release of yt-dlp, shared with the tests of Fossegrim.Media. -->

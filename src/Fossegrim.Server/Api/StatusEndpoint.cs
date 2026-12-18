@@ -1,7 +1,8 @@
 using Fossegrim.Contracts;
 using Fossegrim.Core.Bots;
-using Fossegrim.Core.Devices;
+using Fossegrim.Core.Logins;
 using Fossegrim.Media.Tools;
+using Microsoft.Data.Sqlite;
 
 namespace Fossegrim.Server.Api;
 
@@ -12,16 +13,18 @@ internal static class StatusEndpoint
 		api.MapGet("/status", Status).AllowAnonymous();
 	}
 
-	private static StatusResponse Status(PairedDevices devices, BotService bots, ToolManager tools)
+	private static StatusResponse Status(LoginService logins, BotService bots, ToolManager tools)
 	{
 		var (total, connected) = bots.Count();
 		var count = new Contracts.BotCount(total, connected);
 		var found = tools.Status.ToContract();
-		return devices.AnyEverPaired switch
+		try
 		{
-			true => new StatusResponse(ServerVersion.Text, Health.Healthy, SetupState.Paired, count, found),
-			false => new StatusResponse(ServerVersion.Text, Health.Healthy, SetupState.NotPaired, count, found),
-			null => new StatusResponse(ServerVersion.Text, Health.Unhealthy, null, count, found),
-		};
+			return new StatusResponse(ServerVersion.Text, Health.Healthy, logins.HasPassword, count, found);
+		}
+		catch (SqliteException)
+		{
+			return new StatusResponse(ServerVersion.Text, Health.Unhealthy, null, count, found);
+		}
 	}
 }

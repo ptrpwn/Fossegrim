@@ -11,25 +11,45 @@ internal sealed partial class Bot
 	// Where to answer the requests that came by chat, for the items that are still being resolved.
 	private readonly Dictionary<Guid, ChatOrigin> origins = [];
 
+	// The items that play as soon as they are resolved, instead of what plays then.
+	private readonly HashSet<Guid> playNow = [];
+
 	// Whether the loop ran before, and so has crashed when it starts again.
 	private bool ranBefore;
 
 	// The last chat message or description that was started. The next one waits for it, so that they arrive in order.
 	private Task chatWork = Task.CompletedTask;
 
-	// What was last given to be stored of the queue, and the storing of it. The next one waits for it, and then stores
+	// What was last given to be stored of the playlist, and the storing of it. The next one waits for it, and then stores
 	// what was given last, so that a slow disk is one write behind at most and not every change since.
-	private (QueueItem? Current, ImmutableList<QueueItem> Queue) storedQueue;
-	private volatile IReadOnlyList<QueueItem> queueToStore = [];
-	private Task storingQueue = Task.CompletedTask;
+	private (QueueItem? Current, ImmutableList<QueueItem> Queue, ImmutableList<QueueItem> Played) storedPlaylist;
+	private volatile StoredPlaylist playlistToStore = StoredPlaylist.Empty;
+	private Task storingPlaylist = Task.CompletedTask;
 
 	// What the storing wrote last. Only the storing uses it, one after the other.
-	private IReadOnlyList<QueueItem>? writtenQueue;
+	private StoredPlaylist? writtenPlaylist;
 
 	private IAudioPlayback Audio => voice.Audio;
 
-	public async Task<Result<Guid>> Enqueue(string query, Requester by, ChatOrigin? origin) =>
-		(await Ask(new BotMessage.Enqueue(query, by, origin))).Then(enqueued => enqueued);
+	public async Task<Result<Guid>> Enqueue(string query, Placement placement, Requester by, ChatOrigin? origin) =>
+		(await Ask(new BotMessage.Enqueue(query, placement, by, origin))).Then(enqueued => enqueued);
+
+	/// <summary>Searches beside the loop. Nothing is added.</summary>
+	/// <param name="term">A search term; a link is refused.</param>
+	public async Task<Result<IReadOnlyList<TrackInfo>>> Search(string term, int maxItems)
+	{
+		if (media.Find(term) is not Result<SourceOfQuery>.Ok({ IsSearch: true } search))
+			return Refusal.LinkNotAllowed;
+		try
+		{
+			var found = await search.Source.ResolveAsync(search.Query, maxItems, stopping.Token);
+			return found.Tracks.Count > 0 ? new Result<IReadOnlyList<TrackInfo>>.Ok(found.Tracks) : Refusal.SearchFailed;
+		}
+		catch (Exception)
+		{
+			return Refusal.SearchFailed;
+		}
+	}
 
 	/// <summary>Writes in chat after what the bot is writing already; nothing when the bot has too much to do.</summary>
 	public void Answer(ChatTarget target, ChatNotice notice) => mailbox.Writer.TryWrite(new BotMessage.Answer(target, notice));
@@ -64,13 +84,13 @@ internal sealed partial class Bot
 		nextStream = null;
 		StopAudio();
 		await chatWork;
-		await storingQueue;
+		await storingPlaylist;
 		await storingHistory;
 	}
 
 	private void Handle(BotMessage.Enqueue command)
 	{
-		var (query, by, origin) = command;
+		var (query, placement, by, origin) = command;
 		if (media.Find(query) is not Result<SourceOfQuery>.Ok({ Query: var link }))
 		{
 			command.Reply.SetResult(Refusal.LinkNotAllowed);
@@ -79,16 +99,23 @@ internal sealed partial class Bot
 		var item = new QueueItem(Guid.NewGuid(), link, new RequestedBy(by.Id, by.Name), null);
 		if (origin is not null)
 			origins[item.Id] = origin;
+		if (placement == Placement.Now)
+			playNow.Add(item.Id);
 		// Whoever adds something wants to hear it, also after a stop.
 		held = false;
-		Change(state with { Queue = state.Queue.Add(item) });
+		Change(state with { Queue = placement == Placement.Last ? state.Queue.Add(item) : state.Queue.Insert(0, item) });
 		Resolve(item);
 		command.Reply.SetResult(item.Id);
 	}
 
-	/// <summary>One track takes the place of its item. The tracks of a playlist do so each with its own link.</summary>
-	private void OnResolved(Guid id, IReadOnlyList<TrackInfo> tracks, int limit)
+	/// <summary>
+	/// One track takes the place of its item. The tracks of a playlist do so each with its own link. An item that someone
+	/// wants to hear now plays instead of the current one, which counts as played.
+	/// </summary>
+	private void OnResolved(Guid id, Resolution found, int limit, long since)
 	{
+		var tracks = found.Tracks;
+		var now = playNow.Remove(id);
 		var index = state.Queue.FindIndex(item => item.Id == id);
 		if (index < 0)
 			return;
@@ -98,16 +125,34 @@ internal sealed partial class Bot
 			: tracks.Take(limit)
 				.Select((track, number) => requested with { Id = number == 0 ? id : Guid.NewGuid(), Link = track.Link, Track = track })
 				.ToList();
-		Change(state with { Queue = state.Queue.RemoveAt(index).InsertRange(index, resolved) });
+		// It plays now or next, so its stream is not asked for again.
+		if (found.Stream is { } stream && (now || index == 0))
+		{
+			nextStream?.Cancel();
+			nextStream = ItemStream.Known(id, stream, since);
+		}
 		if (origins.Remove(id, out var origin))
-			Tell(origin.Answer, resolved.Count == 1
-				? new ChatNotice.Added(resolved[0].Track!, index + 1)
-				: new ChatNotice.PlaylistAdded(resolved.Count, limit));
+		{
+			if (resolved.Count > 1)
+				Tell(origin.Answer, new ChatNotice.PlaylistAdded(resolved.Count, limit));
+			else if (now)
+				TellWhatStarts(origin.Answer, resolved[0].Track!);
+			else
+				Tell(origin.Answer, new ChatNotice.Added(resolved[0].Track!, index + 1));
+		}
+		if (now)
+		{
+			var (queue, played) = WithoutCurrent(state.Queue.RemoveAt(index));
+			Advance(queue.InsertRange(0, resolved), played);
+			return;
+		}
+		Change(state with { Queue = state.Queue.RemoveAt(index).InsertRange(index, resolved) });
 		StartIfIdle();
 	}
 
 	private void OnNotResolved(Guid id, MediaFailure failure)
 	{
+		playNow.Remove(id);
 		if (state.Queue.Find(item => item.Id == id) is not { } item)
 			return;
 		Change(state with { Queue = state.Queue.Remove(item) });
@@ -130,9 +175,10 @@ internal sealed partial class Bot
 				throw new MediaException(MediaProblem.NotPlayable, "This link cannot be played any more.");
 			// Of a search, only the first result is used.
 			var limit = isSearch ? 1 : settings.Load().PlaylistLimit;
-			var tracks = await source.ResolveAsync(query, limit, stopping.Token);
-			result = tracks.Count > 0
-				? new BotMessage.Resolved(item.Id, tracks, limit)
+			var since = time.GetTimestamp();
+			var found = await source.ResolveAsync(query, limit, stopping.Token);
+			result = found.Tracks.Count > 0
+				? new BotMessage.Resolved(item.Id, found, limit, since)
 				: new BotMessage.NotResolved(item.Id, new MediaFailure(MediaProblem.NothingFound, "Nothing was found."));
 		}
 		catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -155,7 +201,16 @@ internal sealed partial class Bot
 				voice.SendChatAsync(target, texts.Format(notice, settings.Load().Language), cancellation));
 	}
 
-	/// <summary>Says in the channel what plays, unless an Owner turned that off.</summary>
+	/// <summary>Confirms that a track starts now, unless the channel reads that anyway when it does.</summary>
+	private void TellWhatStarts(ChatTarget target, TrackInfo track) =>
+		chatWork = SendAsync(chatWork, async cancellation =>
+		{
+			var (_, _, _, announces, language) = settings.Load();
+			if (target is not ChatTarget.Channel || !announces)
+				await voice.SendChatAsync(target, texts.Format(new ChatNotice.PlaysNow(track), language), cancellation);
+		});
+
+	/// <summary>Says in the channel what plays, unless that is turned off.</summary>
 	private void Announce(ChatNotice.NowPlaying notice) =>
 		chatWork = SendAsync(chatWork, async cancellation =>
 		{
@@ -181,24 +236,25 @@ internal sealed partial class Bot
 		}
 	}
 
-	private void StoreQueue()
+	private void StorePlaylist()
 	{
-		var current = (state.Player.Current, state.Queue);
-		if (current == storedQueue)
+		var current = (state.Player.Current, state.Queue, state.Played);
+		if (current == storedPlaylist)
 			return;
-		storedQueue = current;
-		queueToStore = current.Current is null ? current.Queue : current.Queue.Insert(0, current.Current);
-		storingQueue = StoreQueueAsync(storingQueue);
+		storedPlaylist = current;
+		playlistToStore = new StoredPlaylist(
+			current.Current is null ? current.Queue : current.Queue.Insert(0, current.Current), current.Played);
+		storingPlaylist = StorePlaylistAsync(storingPlaylist);
 	}
 
-	private async Task StoreQueueAsync(Task previous)
+	private async Task StorePlaylistAsync(Task previous)
 	{
 		await previous;
-		var items = queueToStore;
+		var playlist = playlistToStore;
 		// A storing before this one took it already.
-		if (ReferenceEquals(items, writtenQueue))
+		if (ReferenceEquals(playlist, writtenPlaylist))
 			return;
-		writtenQueue = items;
-		await Task.Run(() => storage.SaveQueue(items));
+		writtenPlaylist = playlist;
+		await Task.Run(() => storage.SavePlaylist(playlist));
 	}
 }

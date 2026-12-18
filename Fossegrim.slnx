@@ -1,13 +1,11 @@
 <Solution>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
-    <File Path="Directory.Build.targets" />
     <File Path="INSTALL.md" />
     <File Path="README.md" />
     <File Path="version.txt" />
   </Folder>
   <Folder Name="/src/">
-    <Project Path="src/Fossegrim.App/Fossegrim.App.csproj" />
     <Project Path="src/Fossegrim.Contracts/Fossegrim.Contracts.csproj" />
     <Project Path="src/Fossegrim.Core/Fossegrim.Core.csproj" />
     <Project Path="src/Fossegrim.Media/Fossegrim.Media.csproj" />
@@ -17,15 +15,10 @@
     <Project Path="src/TSLibAutogen/TSLibAutogen.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/Fossegrim.App.Tests/Fossegrim.App.Tests.csproj" />
     <Project Path="tests/Fossegrim.Media.Tests/Fossegrim.Media.Tests.csproj" />
-    <Project Path="tests/Fossegrim.Release.Tests/Fossegrim.Release.Tests.csproj" />
     <Project Path="tests/Fossegrim.Server.Tests/Fossegrim.Server.Tests.csproj" />
     <Project Path="tests/Fossegrim.TeamSpeak.Tests/Fossegrim.TeamSpeak.Tests.csproj" />
     <Project Path="tests/TSLib.Testing/TSLib.Testing.csproj" />
     <Project Path="tests/TSLib.Tests/TSLib.Tests.csproj" />
-  </Folder>
-  <Folder Name="/tools/">
-    <Project Path="tools/Fossegrim.Release/Fossegrim.Release.csproj" />
   </Folder>
 </Solution>

@@ -23,7 +23,7 @@ public sealed class BotCrashTests : BotTest
 	public async Task FiveCrashesInFiveMinutesFailTheBot()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		var crashing = await BotClient.Create(server, owner, Settings);
 		var other = await BotClient.Create(server, owner, Settings);
 		var connection = server.Voice.Connections[0];

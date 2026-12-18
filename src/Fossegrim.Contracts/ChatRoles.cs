@@ -16,9 +16,9 @@ namespace Fossegrim.Contracts;
 /// </param>
 /// <param name="DjUsers">In mode <see cref="ChatControlMode.Selected"/>, the unique IDs of the TeamSpeak users who are DJs.</param>
 /// <param name="ChannelOnly">
-/// Whether only users in the channel of the bot may do more than ask what plays (<c>!np</c>, <c>!queue</c>, <c>!help</c>).
+/// Whether only users in the channel of the bot may do more than ask what plays (<c>!np</c>, <c>!playlist</c>, <c>!history</c>, <c>!help</c>).
 /// </param>
-/// <param name="ListenersMayPlay">Whether Listeners may add to the queue with <c>!play</c>.</param>
+/// <param name="ListenersMayPlay">Whether Listeners may add to the queue with <c>!add</c>.</param>
 public sealed record ChatRoles(
 	[property: JsonRequired] ChatControlMode Mode,
 	IReadOnlyList<string>? DjGroups,
@@ -36,7 +36,7 @@ public enum ChatControlMode
 	/// <summary>The members of the DJ groups and the DJ users are DJs; everyone else is a Listener.</summary>
 	Selected,
 
-	/// <summary>Only the app controls the bot. In chat, only <c>!np</c>, <c>!queue</c> and <c>!help</c> work.</summary>
+	/// <summary>Only the web interface controls the bot. In chat, only the commands that show something work.</summary>
 	Nobody,
 }
 

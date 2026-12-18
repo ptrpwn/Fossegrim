@@ -61,6 +61,18 @@ internal sealed partial class TeamSpeakConnection(ILogger<TeamSpeakConnection> l
 		}
 	}
 
+	public async Task JoinUserAsync(string clientId, CancellationToken cancellationToken)
+	{
+		if (session is { } open)
+			await open.JoinUserAsync(clientId).WaitAsync(cancellationToken);
+	}
+
+	public async Task JoinChannelAsync(string? channel, Secret? password, CancellationToken cancellationToken)
+	{
+		if (session is { } open)
+			await open.JoinChannelAsync(channel, password?.Reveal()).WaitAsync(cancellationToken);
+	}
+
 	public async Task<IReadOnlyList<ServerGroup>> ServerGroupsAsync(CancellationToken cancellationToken) =>
 		session is { } open ? await open.ServerGroupsAsync().WaitAsync(cancellationToken) : [];
 

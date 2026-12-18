@@ -28,6 +28,6 @@ public abstract class BotTest : ServerTest
 	private protected async Task<(InMemoryServer Server, BotClient Bot)> StartWithBot()
 	{
 		var server = StartServer();
-		return (server, await BotClient.Create(server, await PairOwner(server), Settings));
+		return (server, await BotClient.Create(server, server.CreateSignedInClient(), Settings));
 	}
 }

@@ -1,6 +1,6 @@
 namespace Fossegrim.Core.Settings;
 
-/// <summary>Use cases: read and change the server settings. Only Owners may.</summary>
+/// <summary>Use cases: read and change the server settings. Only an admin may.</summary>
 public sealed class ServerSettingsService(IServerSettingsStore store, ILogLevelSwitch logLevel, IMediaToolSwitch tools)
 {
 	private readonly Lock gate = new();
@@ -16,12 +16,12 @@ public sealed class ServerSettingsService(IServerSettingsStore store, ILogLevelS
 		}
 	}
 
-	public Result<ServerSettings> Read(Requester by) => by.IsAtLeast(RequesterRole.Owner) ? store.Load() : Refusal.Forbidden;
+	public Result<ServerSettings> Read(Requester by) => by.IsAtLeast(RequesterRole.Admin) ? store.Load() : Refusal.Forbidden;
 
 	/// <summary>Looks for the tools again now, and returns the tool settings it looked with.</summary>
 	public async Task<Result<ToolSettings>> CheckTools(Requester by, CancellationToken cancellationToken)
 	{
-		if (!by.IsAtLeast(RequesterRole.Owner))
+		if (!by.IsAtLeast(RequesterRole.Admin))
 			return Refusal.Forbidden;
 		await tools.CheckAsync(cancellationToken);
 		return store.Load().Tools;
@@ -30,7 +30,7 @@ public sealed class ServerSettingsService(IServerSettingsStore store, ILogLevelS
 	/// <summary>Returns the new settings. Two changes never run at the same time.</summary>
 	public Result<ServerSettings> Change(ServerSettingsChange change, Requester by)
 	{
-		if (!by.IsAtLeast(RequesterRole.Owner))
+		if (!by.IsAtLeast(RequesterRole.Admin))
 			return Refusal.Forbidden;
 		if (change.PlaylistLimit is < 1 or > ServerSettings.MaxPlaylistLimit)
 			return Refusal.InvalidPlaylistLimit;
@@ -50,11 +50,10 @@ public sealed class ServerSettingsService(IServerSettingsStore store, ILogLevelS
 /// <summary>What changes of the server settings. <c>null</c> keeps what it is.</summary>
 /// <param name="Tools">All tool settings at once.</param>
 public sealed record ServerSettingsChange(
-	bool? NetworkAccess = null, ServerLogLevel? LogLevel = null, int? PlaylistLimit = null, ToolSettings? Tools = null,
+	ServerLogLevel? LogLevel = null, int? PlaylistLimit = null, ToolSettings? Tools = null,
 	bool? NowPlayingMessage = null, Language? Language = null)
 {
 	internal ServerSettings AppliedTo(ServerSettings settings) => new(
-		NetworkAccess ?? settings.NetworkAccess,
 		LogLevel ?? settings.LogLevel,
 		PlaylistLimit ?? settings.PlaylistLimit,
 		Tools ?? settings.Tools,

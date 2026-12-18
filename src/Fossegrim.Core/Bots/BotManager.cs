@@ -36,8 +36,8 @@ public sealed class BotManager(
 	/// <summary>Brings back the bots of earlier runs. Called once, before anything else.</summary>
 	public void Start()
 	{
-		foreach (var (id, settings, runtime, queue, history, roles) in store.LoadAll())
-			Add(id, new BotConfiguration(settings, secretStore.Load(id), roles), runtime, queue, history);
+		foreach (var (id, settings, runtime, playlist, history, roles) in store.LoadAll())
+			Add(id, new BotConfiguration(settings, secretStore.Load(id), roles), runtime, playlist, history);
 	}
 
 	/// <summary>Takes all bots off their servers.</summary>
@@ -77,18 +77,18 @@ public sealed class BotManager(
 	{
 		var id = Guid.NewGuid();
 		secretStore.Save(id, configuration.Secrets);
-		store.Add(new StoredBot(id, configuration.Settings, BotRuntime.Stopped, [], [], configuration.Roles), time.GetUtcNow());
-		return Add(id, configuration, BotRuntime.Stopped, [], []);
+		store.Add(new StoredBot(id, configuration.Settings, BotRuntime.Stopped, StoredPlaylist.Empty, [], configuration.Roles), time.GetUtcNow());
+		return Add(id, configuration, BotRuntime.Stopped, StoredPlaylist.Empty, []);
 	}
 
-	private Bot Add(Guid id, BotConfiguration configuration, BotRuntime runtime, IReadOnlyList<QueueItem> queue,
+	private Bot Add(Guid id, BotConfiguration configuration, BotRuntime runtime, StoredPlaylist playlist,
 		IReadOnlyList<HistoryEntry> history)
 	{
 		var bot = new Bot(
 			id,
 			configuration,
 			runtime,
-			queue,
+			playlist,
 			history,
 			new Storage(id, store, secretStore, errors),
 			voiceConnections.Create(),
@@ -152,11 +152,11 @@ public sealed class BotManager(
 			}
 		}
 
-		public void SaveQueue(IReadOnlyList<QueueItem> queue)
+		public void SavePlaylist(StoredPlaylist playlist)
 		{
 			try
 			{
-				store.SaveQueue(id, queue);
+				store.SavePlaylist(id, playlist);
 			}
 			catch (Exception e)
 			{

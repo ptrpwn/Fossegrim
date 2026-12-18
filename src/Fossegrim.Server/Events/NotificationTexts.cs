@@ -3,10 +3,7 @@ using System.Resources;
 
 namespace Fossegrim.Server.Events;
 
-/// <summary>
-/// The English texts of the notifications, from <c>NotificationTexts.resx</c>. An app shows its own text for the kinds
-/// it knows, and these only for the others.
-/// </summary>
+/// <summary>The English texts of the notifications, from <c>NotificationTexts.resx</c>.</summary>
 internal static class NotificationTexts
 {
 	private static readonly ResourceManager Resources = new(typeof(NotificationTexts).FullName!, typeof(NotificationTexts).Assembly);

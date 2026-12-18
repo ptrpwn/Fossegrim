@@ -1,14 +1,15 @@
-using System.Net;
-using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
 using System.Net.Http.Json;
-using System.Text.RegularExpressions;
 using Fossegrim.Contracts;
 using Fossegrim.Core.Bots;
+using Fossegrim.Core.Logins;
 using Fossegrim.Core.Media;
 using Fossegrim.Server.Events;
 using Fossegrim.Server.Installation;
 using Fossegrim.Server.Logging;
 using Fossegrim.Server.Networking;
+using Fossegrim.Server.Web;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -25,7 +26,7 @@ namespace Fossegrim.Server.Tests;
 /// The main test seam: the real server in memory, with fakes for everything outside and a fake clock.
 /// Storage is real SQLite. Several servers can run on the same data directory one after the other.
 /// </summary>
-internal sealed partial class InMemoryServer(string dataDirectory, FakeTimeProvider clock) : WebApplicationFactory<Program>
+internal sealed class InMemoryServer(string dataDirectory, FakeTimeProvider clock) : WebApplicationFactory<Program>
 {
 	private readonly StringWriter output = new();
 
@@ -44,13 +45,6 @@ internal sealed partial class InMemoryServer(string dataDirectory, FakeTimeProvi
 	/// <summary>The events of the bots as the core publishes them.</summary>
 	public ObservedBotEvents BotEvents { get; } = new();
 
-	public string? Listen { get; init; }
-
-	public string? PublicAddress { get; init; }
-
-	/// <summary>Whether the server runs as the app starts it on the machine of its user.</summary>
-	public bool Desktop { get; init; }
-
 	/// <summary>Whether the bots connect through the real TeamSpeak adapter instead of <see cref="Voice"/>.</summary>
 	public bool RealVoice { get; init; }
 
@@ -60,37 +54,37 @@ internal sealed partial class InMemoryServer(string dataDirectory, FakeTimeProvi
 	/// <summary>Everything the server printed to the console.</summary>
 	public string Output => output.ToString();
 
-	/// <summary>The code from the pairing link that the server printed on its start.</summary>
-	public string PrintedCode()
+	/// <summary>A client that nobody signed in. It sends what the own pages send.</summary>
+	public HttpClient CreatePageClient()
+	{
+		var client = CreateClient();
+		client.DefaultRequestHeaders.Add(OwnPagesOnly.Header, "1");
+		return client;
+	}
+
+	/// <summary>A client with a login of its own, without the slow way over the password.</summary>
+	public HttpClient CreateSignedInClient()
+	{
+		var client = CreatePageClient();
+		client.DefaultRequestHeaders.Add("Cookie", $"fossegrim_login={NewLogin()}");
+		return client;
+	}
+
+	/// <summary>The token of a new login.</summary>
+	public string NewLogin()
 	{
 		StartServer();
-		return CodeIn(Output);
+		var token = Guid.NewGuid().ToString("N");
+		Services.GetRequiredService<ILoginStore>().Add(
+			Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token))), clock.GetUtcNow());
+		return token;
 	}
 
-	public static string CodeIn(string text) => PairingLink().Match(text).Groups["code"].Value;
+	/// <summary>Sets the password of the web interface, as set-password does.</summary>
+	public void SetPassword(string password) => Assert.True(Services.GetRequiredService<LoginService>().SetPassword(password));
 
-	public async Task<HttpResponseMessage> PostPairing(string? code, string? deviceName = "Test PC")
-	{
-		using var client = CreateClient();
-		return await client.PostAsJsonAsync("/api/v1/pairing", new { code, deviceName }, TestContext.Current.CancellationToken);
-	}
-
-	public async Task FailPairing(int times)
-	{
-		for (var i = 0; i < times; i++)
-		{
-			using var response = await PostPairing("AAAA-AAAA");
-			Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-		}
-	}
-
-	public async Task<PairingResponse> Pair(string code, string deviceName = "Test PC")
-	{
-		using var response = await PostPairing(code, deviceName);
-		response.EnsureSuccessStatusCode();
-		var pairing = await response.Content.ReadFromJsonAsync<PairingResponse>(TestContext.Current.CancellationToken);
-		return pairing!;
-	}
+	public static Task<HttpResponseMessage> SignIn(HttpClient client, string? password) =>
+		client.PostAsJsonAsync("/api/v1/login", new { password }, TestContext.Current.CancellationToken);
 
 	/// <summary>The status once the first check of the tools has ended.</summary>
 	public Task<StatusResponse> CheckedStatus() => Eventually.Until(Status, status => status.Tools.YtDlp.State != ToolState.Checking);
@@ -100,28 +94,6 @@ internal sealed partial class InMemoryServer(string dataDirectory, FakeTimeProvi
 		using var client = CreateClient();
 		var status = await client.GetFromJsonAsync<StatusResponse>("/api/v1/status", TestContext.Current.CancellationToken);
 		return status!;
-	}
-
-	public HttpClient CreateClientWithToken(string token)
-	{
-		var client = CreateClient();
-		client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-		return client;
-	}
-
-	/// <summary>
-	/// Whether the token gets past authentication: a path that does not exist then answers 404 instead of 401.
-	/// </summary>
-	public async Task<bool> Accepts(string token)
-	{
-		using var client = CreateClientWithToken(token);
-		using var response = await client.GetAsync("/api/v1/does-not-exist", TestContext.Current.CancellationToken);
-		return response.StatusCode switch
-		{
-			HttpStatusCode.NotFound => true,
-			HttpStatusCode.Unauthorized => false,
-			var other => throw new InvalidOperationException($"Unexpected status {other}"),
-		};
 	}
 
 	/// <summary>How long disposing waits for the server to close its log.</summary>
@@ -152,10 +124,6 @@ internal sealed partial class InMemoryServer(string dataDirectory, FakeTimeProvi
 	protected override void ConfigureWebHost(IWebHostBuilder builder)
 	{
 		builder.UseSetting("Fossegrim:DataDir", dataDirectory);
-		builder.UseSetting("Fossegrim:Listen", Listen);
-		builder.UseSetting("Fossegrim:PublicAddress", PublicAddress);
-		if (Desktop)
-			builder.UseSetting("Fossegrim:Desktop", "true");
 		builder.ConfigureTestServices(services =>
 		{
 			services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
@@ -170,11 +138,11 @@ internal sealed partial class InMemoryServer(string dataDirectory, FakeTimeProvi
 				services.AddSingleton<IAudioSourceFactory>(Media);
 			}
 			services.Replace(ServiceDescriptor.Singleton<IBotEventSink>(provider =>
-				BotEvents.Before(provider.GetRequiredService<EventConnections>())));
+				BotEvents.Before(provider.GetRequiredService<EventStream>())));
 			services.AddSingleton<ILoggerProvider>(Logs);
 			services.Replace(ServiceDescriptor.Singleton(new ConsoleOutput(output)));
 			services.Replace(ServiceDescriptor.Singleton<IMachineAddress>(new FakeMachineAddress()));
-			// The machine that runs the tests may have admin rights, as CI on Windows has; the server would refuse to run.
+			// The tests may run as root, as in a container; the server would refuse to run.
 			services.Replace(ServiceDescriptor.Singleton<IOperatingSystem>(new FakeOperatingSystem()));
 		});
 	}
@@ -183,7 +151,4 @@ internal sealed partial class InMemoryServer(string dataDirectory, FakeTimeProvi
 	{
 		public string Find() => "192.0.2.7";
 	}
-
-	[GeneratedRegex(@"fossegrim://\S+/pair\?code=(?<code>[^\s&]+)")]
-	private static partial Regex PairingLink();
 }

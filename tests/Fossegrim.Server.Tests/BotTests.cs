@@ -11,7 +11,7 @@ public sealed class BotTests : ServerTest
 	public async Task CreatedBotIsListedAndStopped()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 
 		using var response = await owner.Post("/api/v1/bots", NewBot);
 
@@ -29,7 +29,7 @@ public sealed class BotTests : ServerTest
 	public async Task ListTellsOnlyWhichBotsThereAreAndHowTheyAreConnected()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		using (await owner.Post("/api/v1/bots", NewBot))
 		{
 		}
@@ -38,24 +38,6 @@ public sealed class BotTests : ServerTest
 
 		var bot = Assert.Single(list.RootElement.EnumerateArray());
 		Assert.Equal(["connection", "id", "nickname"], bot.EnumerateObject().Select(property => property.Name).Order());
-	}
-
-	[Fact]
-	public async Task OperatorSeesBotsButMayNotCreateOne()
-	{
-		var server = StartServer();
-		using var owner = await PairOwner(server);
-		using var @operator = await PairOperator(server);
-
-		using var refused = await @operator.Post("/api/v1/bots", NewBot);
-		Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-		Assert.Equal("application/problem+json", refused.Content.Headers.ContentType?.MediaType);
-		Assert.Empty(await owner.Get<BotSummary[]>("/api/v1/bots"));
-
-		using var created = await owner.Post("/api/v1/bots", NewBot);
-		var bot = await created.Read<BotState>();
-		Assert.Equal(bot.Id, Assert.Single(await @operator.Get<BotSummary[]>("/api/v1/bots")).Id);
-		Assert.Equivalent(bot, await @operator.Get<BotState>($"/api/v1/bots/{bot.Id}/state"), strict: true);
 	}
 
 	[Theory]
@@ -71,7 +53,7 @@ public sealed class BotTests : ServerTest
 	public async Task InvalidSettingsAreRefused(string? serverAddress, string? nickname, string? channel, int? passwordLength, string mentions)
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		var password = passwordLength is { } length ? new string('x', length) : null;
 
 		using var response = await owner.Post("/api/v1/bots", new { serverAddress, nickname, channel, serverPassword = password });
@@ -87,7 +69,7 @@ public sealed class BotTests : ServerTest
 	public async Task UnknownBotAnswers404(string id)
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 
 		using var response = await owner.GetAsync($"/api/v1/bots/{id}/state", TestContext.Current.CancellationToken);
 
@@ -98,14 +80,13 @@ public sealed class BotTests : ServerTest
 	public async Task BotsSurviveARestart()
 	{
 		var first = StartServer();
-		var pairing = await first.Pair(first.PrintedCode());
-		using var owner = first.CreateClientWithToken(pairing.Token);
+		using var owner = first.CreateSignedInClient();
 		using var one = await owner.Post("/api/v1/bots", new { serverAddress = "ts.example.net", nickname = "First", channel = "Lobby" });
 		using var two = await owner.Post("/api/v1/bots", new { serverAddress = "ts.example.net", nickname = "Second" });
 		var before = await owner.Get<BotSummary[]>("/api/v1/bots");
 		first.Dispose();
 
-		using var later = StartServer().CreateClientWithToken(pairing.Token);
+		using var later = StartServer().CreateSignedInClient();
 
 		Assert.Equal(["First", "Second"], before.Select(bot => bot.Nickname));
 		Assert.Equal(before, await later.Get<BotSummary[]>("/api/v1/bots"));

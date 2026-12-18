@@ -59,27 +59,27 @@ public sealed class ChatCommandTests : PlayerTest
 	[Theory]
 	[InlineData("!play")]
 	[InlineData("!play   ")]
-	public async Task PlayWithoutAnythingToPlayExplainsItselfPrivately(string message)
+	public async Task PlayWithoutAnythingToPlaySaysSoPrivately(string message)
 	{
 		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
 
 		connection.Say(message);
 
-		Assert.Equal(new SentChat(Alice, "Usage: !play <YouTube link or search>"), await connection.NextChat());
+		Assert.Equal(new SentChat(Alice, "The playlist is empty. Add something: !add <link or search>"), await connection.NextChat());
 		Assert.Empty(await bot.Queue());
 		Assert.Empty(server.Media.Resolved);
 	}
 
 	[Fact]
-	public async Task SkipWhenNothingPlaysIsAnsweredPrivately()
+	public async Task SkipWhenNothingPlaysAndNothingFollowsIsAnsweredPrivately()
 	{
 		var (server, _) = await StartWithBot();
 		var connection = server.Voice.Connection;
 
 		connection.Say("!skip");
 
-		Assert.Equal(new SentChat(Alice, "Nothing is playing."), await connection.NextChat());
+		Assert.Equal(new SentChat(Alice, "The playlist is empty. Add something: !add <link or search>"), await connection.NextChat());
 	}
 
 	[Fact]
@@ -91,7 +91,7 @@ public sealed class ChatCommandTests : PlayerTest
 
 		connection.Say("!stop", isPrivate: true);
 
-		Assert.Equal(new SentChat(Alice, "Stopped."), await connection.NextChat());
+		Assert.Equal(new SentChat(Alice, "Stopped. !play goes on."), await connection.NextChat());
 		await bot.Plays(PlayerState.Idle);
 	}
 
@@ -109,10 +109,8 @@ public sealed class ChatCommandTests : PlayerTest
 	}
 
 	[Theory]
-	[InlineData("!volume")]
 	[InlineData("!volume loud")]
 	[InlineData("!volume 101")]
-	[InlineData("!volume -5")]
 	[InlineData("!volume 4.5")]
 	public async Task VolumeOutsideOfZeroTo100IsAnsweredPrivately(string message)
 	{
@@ -123,6 +121,25 @@ public sealed class ChatCommandTests : PlayerTest
 
 		Assert.Equal(new SentChat(Alice, "The volume goes from 0 to 100."), await connection.NextChat());
 		Assert.Equal(50, (await bot.State()).Player.Volume);
+	}
+
+	[Theory]
+	[InlineData("!volume", 50)]
+	[InlineData("!vol +15", 65)]
+	[InlineData("!v -5", 45)]
+	[InlineData("!volume up", 60)]
+	[InlineData("!volume down", 40)]
+	[InlineData("!volume 70%", 70)]
+	[InlineData("!volume +90", 100)]
+	[InlineData("!volume -90", 0)]
+	public async Task VolumeCanBeAskedForAndChangedByAnAmount(string message, int volume)
+	{
+		var (server, bot) = await StartWithBot();
+
+		server.Voice.Connection.Say(message);
+
+		Assert.Equal(new SentChat(Channel, $"Volume: {volume}."), await server.Voice.Connection.NextChat());
+		Assert.Equal(volume, (await bot.State()).Player.Volume);
 	}
 
 	[Fact]
@@ -143,11 +160,11 @@ public sealed class ChatCommandTests : PlayerTest
 	}
 
 	[Theory]
-	[InlineData("!remove")]
-	[InlineData("!remove 0")]
-	[InlineData("!remove 2")]
-	[InlineData("!remove first")]
-	public async Task RemoveOfANumberThatIsNotQueuedIsAnsweredPrivately(string message)
+	[InlineData("!remove", "!remove 3 takes number 3 out of the playlist. !playlist shows the numbers.")]
+	[InlineData("!remove first", "!remove 3 takes number 3 out of the playlist. !playlist shows the numbers.")]
+	[InlineData("!remove 0", "There is no such number in the playlist. !playlist shows the numbers.")]
+	[InlineData("!remove 2", "There is no such number in the playlist. !playlist shows the numbers.")]
+	public async Task RemoveOfANumberThatIsNotQueuedIsAnsweredPrivately(string message, string expected)
 	{
 		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
@@ -155,29 +172,40 @@ public sealed class ChatCommandTests : PlayerTest
 
 		connection.Say(message);
 
-		Assert.Equal(new SentChat(Alice, "There is no such item in the queue. !queue shows the numbers."), await connection.NextChat());
+		Assert.Equal(new SentChat(Alice, expected), await connection.NextChat());
 		Assert.Single(await bot.Queue());
 	}
 
 	[Fact]
-	public async Task QueueShowsTheNextTenItemsPrivately()
+	public async Task PlaylistShowsTenItemsPerPagePrivately()
 	{
 		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
 		for (var i = 1; i <= 12; i++)
 			await Queued(server, bot, $"https://youtu.be/track{i:00}", $"Track {i}");
 
-		connection.Say("!queue");
+		connection.Say("!playlist");
 
 		var answer = await connection.NextChat();
 		Assert.Equal(Alice, answer.Target);
 		Assert.Equal(
 			string.Join('\n', [
-				"Queue (12):",
-				.. Enumerable.Range(1, 10).Select(i => $"{i}. Track {i} (3:\u206033), requested by Test PC"),
-				"… and 2 more.",
+				"Nothing is playing.",
+				"Next (12):",
+				.. Enumerable.Range(1, 10).Select(i => $"{i}. Track {i} (3:\u206033), requested by Web"),
+				"More: !playlist 2 (of 2)",
 			]),
 			answer.Text);
+
+		connection.Say("!playlist 2");
+
+		Assert.Equal(
+			string.Join('\n', [
+				"Nothing is playing.",
+				"Next (12):",
+				.. Enumerable.Range(11, 2).Select(i => $"{i}. Track {i} (3:\u206033), requested by Web"),
+			]),
+			(await connection.NextChat()).Text);
 	}
 
 	[Fact]
@@ -203,7 +231,7 @@ public sealed class ChatCommandTests : PlayerTest
 
 		connection.Say("!queue");
 
-		Assert.Equal(new SentChat(Alice, "The queue is empty."), await connection.NextChat());
+		Assert.Equal(new SentChat(Alice, "The playlist is empty. Add something: !add <link or search>"), await connection.NextChat());
 	}
 
 	[Fact]
@@ -216,7 +244,7 @@ public sealed class ChatCommandTests : PlayerTest
 		connection.Say("!np");
 		connection.Say("!NP", isPrivate: true);
 
-		const string Text = $"Now playing: Me at the zoo (0:\u206019), requested by Test PC: {Zoo}";
+		const string Text = $"Now playing: Me at the zoo (0:\u206019), requested by Web: {Zoo}";
 		Assert.Equal(new SentChat(Channel, Text), await connection.NextChat());
 		Assert.Equal(new SentChat(Alice, Text), await connection.NextChat());
 	}
@@ -243,7 +271,7 @@ public sealed class ChatCommandTests : PlayerTest
 		var answer = await connection.NextChat();
 		Assert.Equal(Alice, answer.Target);
 		Assert.All(
-			["!play", "!queue", "!np", "!skip", "!remove", "!pause", "!resume", "!stop", "!volume", "!help"],
+			["!play", "!add", "!playlist", "!next", "!previous", "!np", "!remove", "!pause", "!resume", "!stop", "!volume", "!help"],
 			command => Assert.Contains(command, answer.Text));
 		Assert.InRange(answer.Text.Length, 1, 1024);
 	}
@@ -252,7 +280,7 @@ public sealed class ChatCommandTests : PlayerTest
 	public async Task OwnerCanTurnTheNowPlayingMessageOff()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		var bot = await BotClient.Create(server, owner, Settings);
 		var connection = server.Voice.Connection;
 		(await owner.Put("/api/v1/server/settings", new { nowPlayingMessage = new { enabled = false } })).EnsureSuccessStatusCode();
@@ -266,5 +294,103 @@ public sealed class ChatCommandTests : PlayerTest
 		// The description is set after the message would have been sent.
 		Assert.Equal("Me at the zoo", await connection.NextDescription());
 		Assert.Empty(connection.SentChats);
+	}
+
+	[Theory]
+	[InlineData("!help add", "!add <YouTube link or search> adds it")]
+	[InlineData("!help !skip", "!next plays the next track")]
+	[InlineData("!add", "!add <YouTube link or search> adds it")]
+	[InlineData("!playnext", "!playnext <YouTube link or search> plays it after")]
+	[InlineData("!search", "!search <words> shows")]
+	[InlineData("!seek soon", "!seek 1:30 goes to")]
+	[InlineData("!seek 1:75", "!seek 1:30 goes to")]
+	[InlineData("!jump", "!jump 3 plays")]
+	[InlineData("!move 5", "!move 5 1 makes")]
+	[InlineData("!repeat twice", "!repeat one repeats")]
+	public async Task CommandIsExplainedPrivately(string message, string start)
+	{
+		var (server, _) = await StartWithBot();
+
+		server.Voice.Connection.Say(message);
+
+		var answer = await server.Voice.Connection.NextChat();
+		Assert.Equal(Alice, answer.Target);
+		Assert.StartsWith(start, answer.Text);
+	}
+
+	[Theory]
+	[InlineData("!seek 10", 10)]
+	[InlineData("!seek 0:15", 15)]
+	[InlineData("!seek +5", 12)]
+	[InlineData("!seek -5", 2)]
+	[InlineData("!seek -0:30", 0)]
+	public async Task SeekGoesToAPositionOrByAnAmount(string message, int seconds)
+	{
+		var (server, bot) = await StartWithBot();
+		var connection = server.Voice.Connection;
+		await Playing(server, bot);
+		connection.FakeAudio.Progress(TimeSpan.FromSeconds(7));
+		await bot.Has(state => state.Player.Position == TimeSpan.FromSeconds(7), "at 0:07");
+
+		connection.Say(message);
+
+		Assert.Equal(new SentChat(Channel, $"Going on at 0:\u2060{seconds:00}."), await connection.NextChat());
+		Assert.Equal(TimeSpan.FromSeconds(seconds), Assert.IsType<FakeAudioSource>(await connection.FakeAudio.NextPlayed()).Start);
+	}
+
+	[Fact]
+	public async Task SearchResultIsChosenByItsNumber()
+	{
+		var (server, bot) = await StartWithBot();
+		var connection = server.Voice.Connection;
+		server.Media.AddPlaylist("never gonna", server.Media.Track(Zoo, "Me at the zoo", TimeSpan.FromSeconds(19)), server.Media.Track(Next, "Never Gonna Give You Up"));
+		server.Media.Add(Zoo, "Me at the zoo", TimeSpan.FromSeconds(19));
+		server.Media.Add(Next, "Never Gonna Give You Up");
+
+		connection.Say("!search never gonna");
+
+		Assert.Equal(
+			new SentChat(Alice, "Found this. Choose with !play 2 or !add 2:\n1. Me at the zoo (0:\u206019)\n2. Never Gonna Give You Up"),
+			await connection.NextChat());
+		Assert.Empty(await bot.Queue());
+
+		connection.Say("!add 2");
+
+		Assert.Equal("Added: Never Gonna Give You Up, number 1 in the playlist", (await connection.NextChat()).Text);
+
+		// After a while it is the number in the playlist again.
+		Clock.Advance(TimeSpan.FromMinutes(10));
+		connection.Say("!add 1");
+		Assert.StartsWith("Cannot play 1:", (await connection.NextChat()).Text);
+	}
+
+	[Fact]
+	public async Task ComeAndHomeMoveTheBot()
+	{
+		var (server, bot) = await StartWithBot();
+		var connection = server.Voice.Connection;
+		await ConnectSuccessfully(server, bot);
+		using (var changed = await bot.Put("settings", new { serverAddress = "ts.example.net", nickname = "Music", channel = "Lobby" }))
+			changed.EnsureSuccessStatusCode();
+
+		connection.Say("!come", FakeVoiceConnection.Alice with { InChannelOfBot = false }, isPrivate: true);
+		await Eventually.Until(() => Task.FromResult(connection.Joined), joined => joined.Count == 1);
+		connection.Say("!home");
+		await Eventually.Until(() => Task.FromResult(connection.Joined), joined => joined.Count == 2);
+
+		Assert.Equal(["user 7", "Lobby"], connection.Joined);
+	}
+
+	[Fact]
+	public async Task ChannelTheBotCannotJoinIsSaidPrivately()
+	{
+		var (server, bot) = await StartWithBot();
+		var connection = server.Voice.Connection;
+		await ConnectSuccessfully(server, bot);
+		connection.JoinProblem = "insufficient client permissions";
+
+		connection.Say("!come");
+
+		Assert.Equal(new SentChat(Alice, "I cannot join that channel."), await connection.NextChat());
 	}
 }

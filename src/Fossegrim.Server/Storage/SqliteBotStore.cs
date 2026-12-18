@@ -6,16 +6,15 @@ namespace Fossegrim.Server.Storage;
 
 internal sealed class SqliteBotStore(Database database) : IBotStore
 {
+	// Both have the same columns. The current item is the first one of the queue.
+	private const string QueueTable = "queue_items";
+	private const string PlayedTable = "played_items";
+
 	public IReadOnlyList<StoredBot> LoadAll()
 	{
 		using var connection = database.Open();
-		var queues = connection.ToList(
-			"""
-			SELECT bot_id, id, link, requester_id, requester_name, track_source, track_link, track_title, track_duration_ms
-			FROM queue_items ORDER BY bot_id, position
-			""",
-			row => (Bot: row.GetGuid(0), Item: ReadItem(row)))
-			.ToLookup(row => row.Bot, row => row.Item);
+		var queues = LoadItems(connection, QueueTable);
+		var played = LoadItems(connection, PlayedTable);
 		var histories = connection.ToList(
 			"SELECT bot_id, title, link, requester_name, played_at FROM history ORDER BY bot_id, id DESC",
 			row => (Bot: row.GetGuid(0), Entry: new HistoryEntry(row.GetString(1), row.GetString(2), row.GetString(3),
@@ -29,7 +28,7 @@ internal sealed class SqliteBotStore(Database database) : IBotStore
 			"""
 			SELECT id, server_address, nickname, channel, should_connect, last_channel,
 				chat_control, channel_only, listeners_may_play,
-				connect_on_start, volume, current_item, current_position_ms, current_paused
+				connect_on_start, volume, current_item, current_position_ms, current_paused, repeat
 			FROM bots ORDER BY created_at, rowid
 			""",
 			row => new StoredBot(
@@ -38,24 +37,40 @@ internal sealed class SqliteBotStore(Database database) : IBotStore
 				new BotRuntime(row.GetBoolean(4), row.IsDBNull(5) ? null : row.GetString(5), row.GetInt32(10),
 					row.IsDBNull(11)
 						? null
-						: new CurrentItem(row.GetGuid(11), TimeSpan.FromMilliseconds(row.GetInt64(12)), row.GetBoolean(13))),
-				queues[row.GetGuid(0)].ToList(),
+						: new CurrentItem(row.GetGuid(11), TimeSpan.FromMilliseconds(row.GetInt64(12)), row.GetBoolean(13)),
+					Enum.Parse<RepeatMode>(row.GetString(14))),
+				new StoredPlaylist(queues[row.GetGuid(0)].ToList(), played[row.GetGuid(0)].ToList()),
 				histories[row.GetGuid(0)].ToList(),
 				new ChatRoles(Enum.Parse<ChatControl>(row.GetString(6)), djGroups[row.GetGuid(0)].ToList(),
 					djUsers[row.GetGuid(0)].ToList(), row.GetBoolean(7), row.GetBoolean(8))));
 	}
 
-	public void SaveQueue(Guid bot, IReadOnlyList<QueueItem> queue)
+	private static ILookup<Guid, QueueItem> LoadItems(SqliteConnection connection, string table) => connection.ToList(
+		$"""
+		SELECT bot_id, id, link, requester_id, requester_name, track_source, track_link, track_title, track_duration_ms
+		FROM {table} ORDER BY bot_id, position
+		""",
+		row => (Bot: row.GetGuid(0), Item: ReadItem(row)))
+		.ToLookup(row => row.Bot, row => row.Item);
+
+	public void SavePlaylist(Guid bot, StoredPlaylist playlist)
 	{
 		using var connection = database.Open();
 		using var transaction = connection.BeginTransaction();
-		connection.Execute("DELETE FROM queue_items WHERE bot_id = $id", Id(bot));
-		for (var position = 0; position < queue.Count; position++)
+		SaveItems(connection, QueueTable, bot, playlist.Queue);
+		SaveItems(connection, PlayedTable, bot, playlist.Played);
+		transaction.Commit();
+	}
+
+	private static void SaveItems(SqliteConnection connection, string table, Guid bot, IReadOnlyList<QueueItem> items)
+	{
+		connection.Execute($"DELETE FROM {table} WHERE bot_id = $id", Id(bot));
+		for (var position = 0; position < items.Count; position++)
 		{
-			var item = queue[position];
+			var item = items[position];
 			connection.Execute(
-				"""
-				INSERT INTO queue_items (id, bot_id, position, link, requester_id, requester_name,
+				$"""
+				INSERT INTO {table} (id, bot_id, position, link, requester_id, requester_name,
 					track_source, track_link, track_title, track_duration_ms)
 				VALUES ($item, $id, $position, $link, $requesterId, $requesterName,
 					$trackSource, $trackLink, $trackTitle, $trackDuration)
@@ -73,7 +88,6 @@ internal sealed class SqliteBotStore(Database database) : IBotStore
 					("$trackDuration", (object?)(long?)item.Track?.Duration?.TotalMilliseconds ?? DBNull.Value),
 				]);
 		}
-		transaction.Commit();
 	}
 
 	public void AddToHistory(Guid bot, HistoryEntry entry)
@@ -117,9 +131,9 @@ internal sealed class SqliteBotStore(Database database) : IBotStore
 		connection.Execute(
 			"""
 			INSERT INTO bots (id, server_address, nickname, channel, connect_on_start, should_connect, last_channel,
-				volume, current_item, current_position_ms, current_paused, created_at)
+				volume, current_item, current_position_ms, current_paused, repeat, created_at)
 			VALUES ($id, $serverAddress, $nickname, $channel, $connectOnStart, $shouldConnect, $lastChannel,
-				$volume, $currentItem, $currentPosition, $currentPaused, $createdAt)
+				$volume, $currentItem, $currentPosition, $currentPaused, $repeat, $createdAt)
 			""",
 			[Id(bot.Id), .. Columns(bot.Settings), .. Columns(bot.Runtime), ("$createdAt", createdAt.ToUnixTimeMilliseconds())]);
 		SaveRoles(connection, bot.Id, bot.Roles);
@@ -166,7 +180,7 @@ internal sealed class SqliteBotStore(Database database) : IBotStore
 	{
 		using var connection = database.Open();
 		using var transaction = connection.BeginTransaction();
-		foreach (var table in (string[])["queue_items", "history", "dj_groups", "dj_users"])
+		foreach (var table in (string[])[QueueTable, PlayedTable, "history", "dj_groups", "dj_users"])
 			connection.Execute($"DELETE FROM {table} WHERE bot_id = $id", Id(bot));
 		connection.Execute("DELETE FROM bots WHERE id = $id", Id(bot));
 		transaction.Commit();
@@ -178,7 +192,8 @@ internal sealed class SqliteBotStore(Database database) : IBotStore
 		connection.Execute(
 			"""
 			UPDATE bots SET should_connect = $shouldConnect, last_channel = $lastChannel, volume = $volume,
-				current_item = $currentItem, current_position_ms = $currentPosition, current_paused = $currentPaused
+				current_item = $currentItem, current_position_ms = $currentPosition, current_paused = $currentPaused,
+				repeat = $repeat
 			WHERE id = $id
 			""",
 			[Id(bot), .. Columns(runtime)]);
@@ -202,5 +217,6 @@ internal sealed class SqliteBotStore(Database database) : IBotStore
 		("$currentItem", (object?)runtime.Current?.Item.ToString() ?? DBNull.Value),
 		("$currentPosition", (object?)(long?)runtime.Current?.Position.TotalMilliseconds ?? DBNull.Value),
 		("$currentPaused", runtime.Current is { } current ? current.PausedByUser ? 1 : 0 : (object)DBNull.Value),
+		("$repeat", runtime.Repeat.ToString()),
 	];
 }

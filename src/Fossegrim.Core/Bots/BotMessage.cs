@@ -32,15 +32,29 @@ internal abstract record BotMessage
 	public sealed record RetryDue(ConnectionAttempt Attempt) : BotMessage;
 
 	/// <param name="Origin">Where to answer in chat; <c>null</c> for a request that did not come by chat.</param>
-	public sealed record Enqueue(string Query, Requester By, ChatOrigin? Origin) : Command<Result<Guid>>;
+	public sealed record Enqueue(string Query, Placement Placement, Requester By, ChatOrigin? Origin) : Command<Result<Guid>>;
 
-	/// <summary>Resume what is paused, or start the queue.</summary>
+	/// <summary>Resume what is paused, play again what was stopped, or start the queue.</summary>
 	public sealed record Play : Command<Result<PlayerView>>;
 
 	public sealed record Pause : Command<Result<PlayerView>>;
 
-	/// <summary>Drop the current item and keep the queue.</summary>
+	/// <summary>Play nothing more and keep the queue.</summary>
 	public sealed record Stop : Command<Result<PlayerView>>;
+
+	/// <summary>Go back to the item that played before. The current one plays after it again.</summary>
+	public sealed record Previous : Command<Result<PlayerView>>;
+
+	/// <summary>Play an item of the queue now. The others stay where they are.</summary>
+	public sealed record Jump(Guid Item) : Command<Result<QueueItem>>;
+
+	/// <summary>Put the queue into a random order. Answers how many items it has.</summary>
+	public sealed record Shuffle : Command<Result<int>>;
+
+	/// <summary>Empty the queue; the current item plays on. Answers how many items were removed.</summary>
+	public sealed record Clear : Command<Result<int>>;
+
+	public sealed record SetRepeat(RepeatMode Mode) : Command<Result<PlayerView>>;
 
 	/// <summary>Take an item out of the queue; the current item is skipped.</summary>
 	/// <param name="OnlyOf">The requester whose items alone may be removed; <c>null</c> for anyone's.</param>
@@ -56,16 +70,20 @@ internal abstract record BotMessage
 	/// <param name="Current">The item the caller saw playing. Nothing changes when another one plays by now.</param>
 	public sealed record Seek(Guid Current, TimeSpan Position) : Command<Result<PlayerView>>;
 
-	/// <param name="Current">The item the caller saw playing. Nothing is skipped when another one plays by now.</param>
+	/// <param name="Current">
+	/// The item the caller saw playing; <c>null</c> for none, which starts the queue. Nothing is skipped when something else
+	/// plays by now.
+	/// </param>
 	/// <param name="OnlyOf">The requester whose items alone may be skipped; <c>null</c> for anyone's.</param>
-	public sealed record Skip(Guid Current, string? OnlyOf) : Command<Result<PlayerView>>;
+	public sealed record Skip(Guid? Current, string? OnlyOf) : Command<Result<PlayerView>>;
 
 	/// <summary>Write in chat, after what the bot is writing already.</summary>
 	public sealed record Answer(ChatTarget Target, ChatNotice Notice) : BotMessage;
 
 	/// <summary>The media source found what an item stands for: one track, or the tracks of a playlist.</summary>
 	/// <param name="Limit">How many tracks the media source was allowed to find.</param>
-	public sealed record Resolved(Guid Item, IReadOnlyList<TrackInfo> Tracks, int Limit) : BotMessage;
+	/// <param name="Since">When the media source was asked, as a timestamp of the clock.</param>
+	public sealed record Resolved(Guid Item, Resolution Found, int Limit, long Since) : BotMessage;
 
 	/// <summary>The media source found nothing for an item.</summary>
 	public sealed record NotResolved(Guid Item, MediaFailure Failure) : BotMessage;

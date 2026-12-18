@@ -21,8 +21,8 @@ public sealed class HistoryTests : PlayerTest
 
 		Assert.Equal(
 			[
-				new HistoryEntry("Never Gonna Give You Up", Next, "Test PC", Clock.GetUtcNow()),
-				new HistoryEntry("Me at the zoo", Zoo, "Test PC", firstPlayed),
+				new HistoryEntry("Never Gonna Give You Up", Next, "Web", Clock.GetUtcNow()),
+				new HistoryEntry("Me at the zoo", Zoo, "Web", firstPlayed),
 			],
 			await bot.History());
 	}

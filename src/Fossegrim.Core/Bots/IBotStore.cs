@@ -12,8 +12,8 @@ public interface IBotStore
 
 	void SaveRuntime(Guid bot, BotRuntime runtime);
 
-	/// <summary>Replaces the stored queue of the bot.</summary>
-	void SaveQueue(Guid bot, IReadOnlyList<QueueItem> queue);
+	/// <summary>Replaces the stored playlist of the bot.</summary>
+	void SavePlaylist(Guid bot, StoredPlaylist playlist);
 
 	/// <summary>Forgets the bot with everything kept of it. Nothing happens for a bot that is not there.</summary>
 	void Remove(Guid bot);
@@ -22,10 +22,16 @@ public interface IBotStore
 	void AddToHistory(Guid bot, HistoryEntry entry);
 }
 
-/// <param name="Queue">The item that played when the server stopped comes first.</param>
 /// <param name="History">The last played tracks, newest first.</param>
-public sealed record StoredBot(Guid Id, BotSettings Settings, BotRuntime Runtime, IReadOnlyList<QueueItem> Queue,
+public sealed record StoredBot(Guid Id, BotSettings Settings, BotRuntime Runtime, StoredPlaylist Playlist,
 	IReadOnlyList<HistoryEntry> History, ChatRoles Roles);
+
+/// <param name="Queue">What plays next; the item that played when the server stopped comes first.</param>
+/// <param name="Played">What played before, the last one last. Under <see cref="RepeatMode.All"/> an item may be in both.</param>
+public sealed record StoredPlaylist(IReadOnlyList<QueueItem> Queue, IReadOnlyList<QueueItem> Played)
+{
+	public static StoredPlaylist Empty { get; } = new([], []);
+}
 
 /// <summary>What a bot was doing, so that it can go on with it after a restart of the server.</summary>
 /// <param name="ShouldConnect">Whether the bot is supposed to be connected.</param>
@@ -33,7 +39,7 @@ public sealed record StoredBot(Guid Id, BotSettings Settings, BotRuntime Runtime
 /// <param name="Volume">From 0 to <see cref="PlayerView.MaxVolume"/>.</param>
 /// <param name="Current">How far the item that played had got; <c>null</c> when nothing played.</param>
 public sealed record BotRuntime(bool ShouldConnect, string? LastChannel, int Volume = PlayerView.DefaultVolume,
-	CurrentItem? Current = null)
+	CurrentItem? Current = null, RepeatMode Repeat = RepeatMode.Off)
 {
 	public static BotRuntime Stopped { get; } = new(false, null);
 }

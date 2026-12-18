@@ -46,14 +46,6 @@ public enum Refusal
 	InvalidChannel,
 	InvalidPassword,
 	InvalidIdentity,
-	DeviceNotFound,
-	InvalidDeviceName,
-
-	/// <summary>An Owner cannot be made an Operator; it can only be revoked.</summary>
-	OwnerCannotBeDemoted,
-
-	/// <summary>Without its last Owner, the server could no longer be managed from a device.</summary>
-	LastOwner,
 
 	/// <summary>Only http and https links to the hosts of a media source can be played.</summary>
 	LinkNotAllowed,
@@ -63,6 +55,12 @@ public enum Refusal
 
 	/// <summary>There is nothing to play.</summary>
 	QueueEmpty,
+
+	/// <summary>The requester may only add at the end of the queue.</summary>
+	MayOnlyAdd,
+
+	/// <summary>Nothing played before that could be played again.</summary>
+	NoPreviousTrack,
 
 	/// <summary>The item is neither queued nor playing.</summary>
 	ItemNotFound,
@@ -82,7 +80,7 @@ public enum Refusal
 	/// <summary>A DJ group or user is empty, too long or has spaces, or there are too many of them.</summary>
 	InvalidChatRoles,
 
-	/// <summary>Only the app controls the bot; in chat, users may only ask what plays.</summary>
+	/// <summary>Only the web interface controls the bot; in chat, users may only ask what plays.</summary>
 	ChatControlOff,
 
 	/// <summary>Only users in the channel of the bot may do this.</summary>
@@ -93,6 +91,12 @@ public enum Refusal
 
 	/// <summary>The bot is not on its server.</summary>
 	NotConnected,
+
+	/// <summary>The bot cannot join the channel, for example for a missing permission.</summary>
+	ChannelNotJoined,
+
+	/// <summary>Nothing could be found, or the search failed.</summary>
+	SearchFailed,
 
 	/// <summary>
 	/// A place in the queue counts from 0, and a position in a track goes from 0 to its end. A track whose length is not

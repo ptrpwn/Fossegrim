@@ -17,13 +17,13 @@ internal static class SqliteExtensions
 		return (T)command.ExecuteScalar()!;
 	}
 
-	/// <summary>Returns the first row, or <c>null</c> when there is none.</summary>
+	/// <summary>Returns the first row, or the default of <typeparamref name="T"/> when there is none.</summary>
 	public static T? SingleOrDefault<T>(this SqliteConnection connection, string sql, Func<SqliteDataReader, T> read,
-		params ReadOnlySpan<(string Name, object Value)> parameters) where T : class
+		params ReadOnlySpan<(string Name, object Value)> parameters)
 	{
 		using var command = connection.CreateCommand(sql, parameters);
 		using var reader = command.ExecuteReader();
-		return reader.Read() ? read(reader) : null;
+		return reader.Read() ? read(reader) : default;
 	}
 
 	public static List<T> ToList<T>(this SqliteConnection connection, string sql, Func<SqliteDataReader, T> read)

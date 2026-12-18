@@ -3,54 +3,47 @@ using System.Text.Json.Serialization;
 namespace Fossegrim.Contracts;
 
 /// <summary>
-/// What a client may call on the hub at <c>/hubs/events</c>. The connection needs a device token like every request.
-/// A client joins the bots it shows, loads their state once with <c>GET /api/v1/bots/{id}/state</c> and from then on
-/// follows the events. After a reconnect it joins again and loads the state again.
+/// The names of the events that <c>GET /api/v1/events</c> sends as server-sent events, each with one of the records below
+/// as JSON. The first event is a <see cref="Snapshot"/>; from then on each event carries the full state of its part and the
+/// state version of its bot. The version grows with every change while the server runs; a client ignores what is older than
+/// what it has. After a break the client connects again and gets a new snapshot.
 /// </summary>
-public interface IEventHub
+public static class EventNames
 {
-	/// <summary>From now on the events of this bot reach the connection.</summary>
-	Task JoinBot(Guid botId);
+	/// <summary>A list of <see cref="BotState"/>: all bots as they are now.</summary>
+	public const string Snapshot = "snapshot";
 
-	Task LeaveBot(Guid botId);
-}
+	/// <summary><see cref="BotStateChanged"/></summary>
+	public const string Bot = "bot";
 
-/// <summary>
-/// The events that the hub sends. Each carries the full state of its part and the state version of its bot.
-/// The version grows with every change while the server runs; a client ignores what is older than what it has.
-/// Versions may leave gaps, for example for events the role of the device does not receive.
-/// </summary>
-public interface IEventClient
-{
-	Task BotStateChanged(BotStateChanged change);
+	/// <summary><see cref="PlaylistChanged"/></summary>
+	public const string Playlist = "playlist";
 
-	Task QueueChanged(QueueChanged change);
+	/// <summary><see cref="NowPlayingChanged"/></summary>
+	public const string Player = "player";
 
-	Task NowPlayingChanged(NowPlayingChanged change);
+	/// <summary><see cref="PlayerPositionChanged"/>, at most about once per second while an item plays.</summary>
+	public const string Position = "position";
 
-	/// <summary>At most about once per second while an item plays. The app moves its progress bar on in between.</summary>
-	Task PlayerPositionChanged(PlayerPositionChanged change);
+	/// <summary><see cref="BotSettingsChanged"/></summary>
+	public const string Settings = "settings";
 
-	/// <summary>Only for Owners.</summary>
-	Task SettingsChanged(BotSettingsChanged change);
+	/// <summary><see cref="BotDeleted"/>, after the last other events of the bot.</summary>
+	public const string Deleted = "deleted";
 
-	/// <summary>Only for Owners, whether they have joined a bot or not.</summary>
-	Task DevicesChanged(DevicesChanged change);
+	/// <summary><see cref="Contracts.Notification"/>: a short message to show.</summary>
+	public const string Notification = "notification";
 
-	/// <summary>A short message to show. Those of no bot reach every connection.</summary>
-	Task Notification(Notification notification);
-
-	/// <summary>
-	/// The bot was deleted, after its last other events. Its events end here, and the connection has left the bot.
-	/// </summary>
-	Task BotDeleted(BotDeleted deletion);
+	/// <summary>Says nothing, so that nothing on the way takes the connection for dead.</summary>
+	public const string KeepAlive = "ping";
 }
 
 /// <summary>The connection state of a bot.</summary>
 public sealed record BotStateChanged(Guid BotId, long Version, string Nickname, BotConnection Connection);
 
-/// <summary>The whole queue of a bot, after items were added, resolved or removed.</summary>
-public sealed record QueueChanged(Guid BotId, long Version, IReadOnlyList<QueueItem> Queue);
+/// <summary>The whole playlist of a bot, after items were added, resolved, moved or removed, or one of them started or ended.</summary>
+public sealed record PlaylistChanged(
+	Guid BotId, long Version, IReadOnlyList<QueueItem> Queue, IReadOnlyList<QueueItem> Played);
 
 /// <summary>The player of a bot changed its state or its current item.</summary>
 public sealed record NowPlayingChanged(Guid BotId, long Version, NowPlaying Player);
@@ -68,14 +61,8 @@ public sealed record BotDeleted(Guid BotId);
 /// </summary>
 public sealed record BotSettingsChanged(Guid BotId, long Version, BotSettings Settings, ChatRoles Roles);
 
-/// <summary>
-/// The paired devices as <c>GET /api/v1/devices</c> shows them. Sent when a device is paired, renamed, promoted or revoked;
-/// a device that is only seen again sends nothing. The version is that of the device list, not of a bot.
-/// </summary>
-public sealed record DevicesChanged(long Version, IReadOnlyList<PairedDevice> Devices);
-
-/// <summary>Something the app shows for a moment. It is no state, so it has no version.</summary>
-/// <param name="Text">The message in English; an app in another language shows its own text for the kind.</param>
+/// <summary>Something to show for a moment. It is no state, so it has no version.</summary>
+/// <param name="Text">The message in English.</param>
 /// <param name="BotId">The bot it is about; <c>null</c> for the whole server.</param>
 public sealed record Notification(NotificationKind Kind, string Text, Guid? BotId)
 {
@@ -136,13 +123,12 @@ public enum NotificationKind
 	[JsonStringEnumMemberName("ytDlpTooOld")]
 	YtDlpTooOld,
 
-	/// <summary>A track of the bot could not be played and was skipped. Only connections that joined the bot get it.</summary>
+	/// <summary>A track of the bot could not be played and was skipped.</summary>
 	[JsonStringEnumMemberName("trackSkipped")]
 	TrackSkipped,
 
 	/// <summary>
-	/// Nothing could be played for a link or search term, so it was removed from the queue. Only connections that joined
-	/// the bot get it.
+	/// Nothing could be played for a link or search term, so it was removed from the queue.
 	/// </summary>
 	[JsonStringEnumMemberName("notFound")]
 	NotFound,

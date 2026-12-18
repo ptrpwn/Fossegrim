@@ -17,12 +17,8 @@ internal sealed class BotClient(HttpClient client, Guid id, ObservedBotEvents? e
 	/// <summary>Creates a bot on a server in another process and returns it.</summary>
 	public static Task<BotClient> Create(HttpClient owner, object settings) => Create(owner, settings, null);
 
-	/// <summary>The same bot, seen by another client of the same server.</summary>
-	public BotClient As(HttpClient other) => new(other, id, events);
-
-	/// <summary>The same bot with the same token, on another server that uses the same data directory.</summary>
-	public BotClient On(InMemoryServer server) =>
-		new(server.CreateClientWithToken(client.DefaultRequestHeaders.Authorization!.Parameter!), id, server.BotEvents);
+	/// <summary>The same bot on another server that uses the same data directory.</summary>
+	public BotClient On(InMemoryServer server) => new(server.CreateSignedInClient(), id, server.BotEvents);
 
 	public Task<BotState> State() => client.Get<BotState>($"{Path}/state");
 
@@ -53,13 +49,23 @@ internal sealed class BotClient(HttpClient client, Guid id, ObservedBotEvents? e
 		response.EnsureSuccessStatusCode();
 	}
 
-	public Task<HttpResponseMessage> Enqueue(string query) => client.Post($"{Path}/queue", new { query });
+	/// <summary>Adds at the end of the queue, unless told otherwise.</summary>
+	public Task<HttpResponseMessage> Enqueue(string query, string? placement = null) =>
+		client.Post($"{Path}/queue", placement is null ? new { query } : new { query, placement });
+
+	/// <summary>Sends a request without a body to a path of the bot.</summary>
+	public Task<HttpResponseMessage> Post(string path) => client.Post($"{Path}/{path}");
+
+	public Task<HttpResponseMessage> DeletePath(string path) => client.Delete($"{Path}/{path}");
 
 	public Task<IReadOnlyList<QueueItem>> Queue() => client.Get<IReadOnlyList<QueueItem>>($"{Path}/queue");
 
 	public Task<IReadOnlyList<HistoryEntry>> History() => client.Get<IReadOnlyList<HistoryEntry>>($"{Path}/history");
 
 	public Task<HttpResponseMessage> Remove(Guid item) => client.Delete($"{Path}/queue/{item}");
+
+	/// <param name="mode">off, one or all.</param>
+	public Task<HttpResponseMessage> Repeat(string mode) => client.Put($"{Path}/player/repeat", new { mode });
 
 	public Task<HttpResponseMessage> Volume(object volume) => client.Put($"{Path}/player/volume", new { volume });
 

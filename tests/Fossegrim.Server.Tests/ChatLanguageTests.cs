@@ -11,18 +11,18 @@ public sealed class ChatLanguageTests : PlayerTest
 	public async Task ChangedLanguageAppliesToTheNextMessage()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		var bot = await BotClient.Create(server, owner, Settings);
 		var connection = server.Voice.Connection;
 		await ConnectSuccessfully(server, bot);
 
 		await Language(owner, "de");
 		connection.Say("!skip");
-		Assert.Equal(new SentChat(Alice, "Gerade läuft nichts."), await connection.NextChat());
+		Assert.Equal(new SentChat(Alice, "Die Playlist ist leer. Füg was hinzu: !add <Link oder Suche>"), await connection.NextChat());
 
 		await Language(owner, "en");
 		connection.Say("!skip");
-		Assert.Equal(new SentChat(Alice, "Nothing is playing."), await connection.NextChat());
+		Assert.Equal(new SentChat(Alice, "The playlist is empty. Add something: !add <link or search>"), await connection.NextChat());
 	}
 
 	private static async Task Language(HttpClient owner, string code) =>

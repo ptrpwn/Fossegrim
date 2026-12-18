@@ -1,22 +1,21 @@
 using System.Net.Sockets;
 using Fossegrim.Core;
 using Fossegrim.Core.Bots;
-using Fossegrim.Core.Devices;
+using Fossegrim.Core.Logins;
 using Fossegrim.Core.Media;
 using Fossegrim.Media;
 using Fossegrim.Media.Processes;
 using Fossegrim.Media.Tools;
 using Fossegrim.Core.Settings;
 using Fossegrim.Server.Api;
-using Fossegrim.Server.Authentication;
 using Fossegrim.Server.Chat;
 using Fossegrim.Server.Configuration;
 using Fossegrim.Server.Events;
 using Fossegrim.Server.Installation;
 using Fossegrim.Server.Logging;
 using Fossegrim.Server.Networking;
-using Fossegrim.Server.Pairing;
 using Fossegrim.Server.Storage;
+using Fossegrim.Server.Web;
 using Fossegrim.TeamSpeak;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -31,10 +30,10 @@ namespace Fossegrim.Server;
 internal static partial class ServerProgram
 {
 	/// <param name="replaceServices">Lets tests replace what is outside of the server.</param>
-	public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter error,
+	public static async Task<int> RunAsync(string[] args, ConsoleInput input, TextWriter output, TextWriter error,
 		Action<IServiceCollection>? replaceServices = null)
 	{
-		if (!CommandLine.TryParse(args, out var commandLine, out var problem))
+		if (!CommandLine.TryParse(args, Environment.IsPrivilegedProcess, out var commandLine, out var problem))
 		{
 			await error.WriteLineAsync(problem);
 			await error.WriteLineAsync(CommandLine.Usage);
@@ -49,26 +48,30 @@ internal static partial class ServerProgram
 				await output.WriteLineAsync(CommandLine.Usage);
 				return 0;
 
-			case ServerCommand.Pair:
+			case ServerCommand.Version:
+				await output.WriteLineAsync(ServerVersion.Text);
+				return 0;
+
+			case ServerCommand.SetPassword:
 				await using (var app = CreateApp(commandLine.ConfigurationArguments, output, replaceServices))
 				{
-					app.Services.GetRequiredService<PairCommand>().Run(commandLine.PairRole);
+					ActivatorUtilities.CreateInstance<SetPasswordCommand>(app.Services, input).Run();
 				}
 				return 0;
 
 			case ServerCommand.InstallService:
 				await using (var app = CreateApp(commandLine.ConfigurationArguments, output, replaceServices))
 				{
-					await app.Services.GetRequiredService<ServiceInstaller>().Install();
+					ActivatorUtilities.CreateInstance<ServiceInstaller>(app.Services).Install();
 				}
 				return 0;
 
 			default:
 				await using (var app = CreateApp(commandLine.ConfigurationArguments, output, replaceServices))
 				{
-					if (app.Services.GetRequiredService<IOperatingSystem>().HasAdminRights)
+					if (app.Services.GetRequiredService<IOperatingSystem>().IsRoot)
 						throw new CommandException(
-							"Fossegrim does not run with admin rights. Start it as a normal user, or install it as a service with install-service.");
+							"Fossegrim does not run as root. Start it as a normal user, or install it as a service with install-service.");
 					Prepare(app);
 					await Run(app);
 				}
@@ -92,20 +95,21 @@ internal static partial class ServerProgram
 		app.Services.GetRequiredService<TeamSpeakLogging>().Start();
 		var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Fossegrim.Server");
 		LogStart(logger, ServerVersion.Text, app.Services.GetRequiredService<DataDirectory>().Path);
-		app.Services.GetRequiredService<ServerCertificate>().CreateIfMissing();
 		Listen(app);
 	}
 
 	private static async Task Run(WebApplication app)
 	{
-		var address = app.Services.GetRequiredService<ListenAddress>().EndPoint;
+		// Once it has failed, the app is disposed.
+		var options = app.Services.GetRequiredService<ServerOptions>();
 		try
 		{
 			await app.RunAsync();
 		}
 		catch (SocketException e)
 		{
-			throw new CommandException($"Cannot listen on {address}: {e.Message}");
+			throw new CommandException(
+				$"Cannot listen on {options.Listen?.ToString() ?? $"port {ServerOptions.DefaultPort}"}: {e.Message}");
 		}
 	}
 
@@ -119,9 +123,8 @@ internal static partial class ServerProgram
 			ContentRootPath = AppContext.BaseDirectory,
 		});
 		AddLogging(builder);
-		// Both do nothing unless the service manager has started the server.
+		// Does nothing unless systemd has started the server.
 		builder.Services.AddSystemd();
-		builder.Services.AddWindowsService(service => service.ServiceName = WindowsServiceManager.ServiceName);
 		var options = ServerOptions.Read(builder.Configuration);
 		ListenOnlyWhereTold(builder.WebHost);
 
@@ -134,33 +137,32 @@ internal static partial class ServerProgram
 		AddTeamSpeak(services);
 		AddMedia(services);
 		AddApi(services);
-		services.AddSingleton<ListenAddress>();
+		services.AddSingleton<WebAddress>();
 		services.AddSingleton<ServerCertificate>();
 		services.AddSingleton<IMachineAddress, MachineAddress>();
 		services.AddSingleton<IBotErrorReport, BotErrorLog>();
 		services.AddHostedService<BotHost>();
 		services.AddSingleton<IChatTexts, ChatTexts>();
 		services.AddHostedService<ChatCommands>();
-		services.AddHostedService<PairingAnnouncement>();
-		services.AddSingleton<PairCommand>();
+		services.AddHostedService<StartupMessage>();
 		services.AddSingleton<IOperatingSystem, HostOperatingSystem>();
-		services.AddSingleton<ServiceInstaller>();
 		replaceServices?.Invoke(services);
 
 		var app = builder.Build();
 		app.UseRequestLogging();
+		app.UseSecurityHeaders();
 		UseProblemDetails(app);
+		app.UseOwnPagesOnly();
 		app.UseAuthentication();
 		app.UseAuthorization();
 
 		var api = app.MapGroup("/api/v1");
 		api.MapStatus();
-		api.MapPairing();
+		api.MapLogin();
 		api.MapServerSettings();
-		api.MapDevices();
 		api.MapBots();
-		api.MapShutdown();
-		app.MapHub<EventHub>(EventHub.Path);
+		api.MapEvents();
+		app.MapWebFiles();
 		return app;
 	}
 
@@ -192,18 +194,25 @@ internal static partial class ServerProgram
 		webHost.ConfigureKestrel(kestrel => kestrel.Configure());
 	}
 
-	/// <summary>Plain HTTP never leaves the machine: every address that others can reach is HTTPS only.</summary>
 	private static void Listen(WebApplication app)
 	{
-		var address = app.Services.GetRequiredService<ListenAddress>();
-		app.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value.Listen(address.EndPoint, endpoint =>
+		var options = app.Services.GetRequiredService<ServerOptions>();
+		var kestrel = app.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value;
+		if (options.Https)
+			app.Services.GetRequiredService<ServerCertificate>().CreateIfMissing();
+		if (options.Listen is { } address)
+			kestrel.Listen(address, Configure);
+		else
+			kestrel.ListenAnyIP(ServerOptions.DefaultPort, Configure);
+
+		void Configure(ListenOptions endpoint)
 		{
-			if (!address.IsNetworkAccess)
+			if (!options.Https)
 				return;
 			// No HTTP/3, which would also need the port for UDP.
 			endpoint.Protocols = HttpProtocols.Http1AndHttp2;
 			endpoint.UseHttps(app.Services.GetRequiredService<ServerCertificate>().Certificate);
-		});
+		}
 	}
 
 	/// <summary>
@@ -221,23 +230,19 @@ internal static partial class ServerProgram
 
 	private static void AddCore(IServiceCollection services)
 	{
-		services.AddSingleton<PairingService>();
-		services.AddSingleton<PairedDevices>();
-		services.AddSingleton<DeviceService>();
+		services.AddSingleton<LoginService>();
 		services.AddSingleton<ServerSettingsService>();
 		services.AddSingleton<MediaSources>();
 		services.AddSingleton<BotManager>();
 		services.AddSingleton<BotService>();
-		services.AddSingleton<ServerShutdown>();
 	}
 
 	private static void AddStorage(IServiceCollection services)
 	{
 		services.AddSingleton<DataDirectory>();
 		services.AddSingleton<Database>();
-		services.AddSingleton<IDeviceStore, SqliteDeviceStore>();
+		services.AddSingleton<ILoginStore, SqliteLoginStore>();
 		services.AddSingleton<IServerSettingsStore, SqliteServerSettingsStore>();
-		services.AddSingleton<ServerAddressStore>();
 		services.AddSingleton<SecretFiles>();
 		services.AddSingleton<IBotStore, SqliteBotStore>();
 		services.AddSingleton<IBotSecretStore, FileBotSecretStore>();
@@ -270,16 +275,14 @@ internal static partial class ServerProgram
 		services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 
 		services
-			.AddAuthentication(DeviceTokenHandler.SchemeName)
-			.AddScheme<AuthenticationSchemeOptions, DeviceTokenHandler>(DeviceTokenHandler.SchemeName, null);
-		// Every request needs a device token unless its endpoint explicitly allows anonymous access.
+			.AddAuthentication(LoginCookieHandler.SchemeName)
+			.AddScheme<AuthenticationSchemeOptions, LoginCookieHandler>(LoginCookieHandler.SchemeName, null);
+		// Every request needs a login unless its endpoint explicitly allows anonymous access.
 		// This also covers paths that do not exist.
 		services.AddAuthorizationBuilder().SetFallbackPolicy(
 			new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
-		services.AddSignalR();
-		services.AddSingleton<EventConnections>();
-		services.AddSingleton<IBotEventSink>(provider => provider.GetRequiredService<EventConnections>());
-		services.AddSingleton<IDeviceEventSink>(provider => provider.GetRequiredService<EventConnections>());
+		services.AddSingleton<EventStream>();
+		services.AddSingleton<IBotEventSink>(provider => provider.GetRequiredService<EventStream>());
 	}
 
 	[LoggerMessage(LogLevel.Information, "Fossegrim {Version} starts with its data in {DataDirectory}")]

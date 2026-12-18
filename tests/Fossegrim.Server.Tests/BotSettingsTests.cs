@@ -78,7 +78,7 @@ public sealed class BotSettingsTests : ServerTest
 	public async Task NewBotThatShouldNotConnectOnStartKeepsThat()
 	{
 		var server = StartServer();
-		var owner = await PairOwner(server);
+		var owner = server.CreateSignedInClient();
 
 		var bot = await BotClient.Create(server, owner, new { serverAddress = "ts.example.net", nickname = "Music", connectOnStart = false });
 
@@ -201,8 +201,7 @@ public sealed class BotSettingsTests : ServerTest
 	public async Task SettingsAndSecretsSurviveARestart()
 	{
 		var first = StartServer();
-		var pairing = await first.Pair(first.PrintedCode());
-		using var owner = first.CreateClientWithToken(pairing.Token);
+		using var owner = first.CreateSignedInClient();
 		var bot = await BotClient.Create(first, owner, Settings);
 		using var changed = await bot.Put("settings", new { serverAddress = "ts.example.net", nickname = "Radio", channelPassword = "secret-channel-pw" });
 		using var imported = await bot.Put("identity", new { identity = TeamSpeakIdentity });
@@ -210,10 +209,10 @@ public sealed class BotSettingsTests : ServerTest
 		first.Dispose();
 
 		var second = StartServer();
-		using var later = second.CreateClientWithToken(pairing.Token);
+		using var later = second.CreateSignedInClient();
 
 		Assert.Equal(before, await later.Get<BotSettings>($"{bot.Path}/settings"));
-		var used = await ConnectionSettings(second, bot.As(later));
+		var used = await ConnectionSettings(second, bot.On(second));
 		Assert.Equal("secret-server-pw", used.ServerPassword?.Reveal());
 		Assert.Equal("secret-channel-pw", used.ChannelPassword?.Reveal());
 		Assert.Equal(TeamSpeakIdentity, used.Identity.Reveal());
@@ -274,22 +273,6 @@ public sealed class BotSettingsTests : ServerTest
 	}
 
 	[Fact]
-	public async Task OperatorMayNotReadOrChangeSettings()
-	{
-		var (server, _, bot) = await StartWithBot();
-		using var client = await PairOperator(server);
-		var asOperator = bot.As(client);
-
-		using var read = await client.GetAsync($"{bot.Path}/settings", TestContext.Current.CancellationToken);
-		using var change = await asOperator.Put("settings", Settings);
-		using var import = await asOperator.Put("identity", new { identity = TeamSpeakIdentity });
-
-		Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
-		Assert.Equal(HttpStatusCode.Forbidden, change.StatusCode);
-		Assert.Equal(HttpStatusCode.Forbidden, import.StatusCode);
-	}
-
-	[Fact]
 	public async Task UnknownBotAnswers404()
 	{
 		var (_, owner, _) = await StartWithBot();
@@ -308,8 +291,7 @@ public sealed class BotSettingsTests : ServerTest
 	public async Task NoEndpointReadsASecretBack()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
-		using var @operator = await PairOperator(server);
+		using var owner = server.CreateSignedInClient();
 		using var created = await owner.Post("/api/v1/bots", Settings);
 		var bot = await BotClient.Create(server, owner, Settings);
 		using var changed = await bot.Put("settings", new { serverAddress = "ts.example.net", nickname = "Music", serverPassword = "secret-server-pw", channelPassword = "secret-channel-pw" });
@@ -328,15 +310,14 @@ public sealed class BotSettingsTests : ServerTest
 			.Select(endpoint => endpoint.RoutePattern.RawText!.Replace("/api/v1/bots/{id:guid}", bot.Path))
 			.ToList();
 		Assert.Contains($"{bot.Path}/settings", endpoints);
-		foreach (var client in new[] { owner, @operator })
+		// The events never end; EventTests look for secrets in them.
+		Assert.True(endpoints.Remove(EventClient.Path));
+		foreach (var path in endpoints)
 		{
-			foreach (var path in endpoints)
-			{
-				Assert.DoesNotContain("{", path);
-				using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
-				AssertNoSecret(await response.Text());
-				AssertNoSecret(response.Headers.ToString());
-			}
+			Assert.DoesNotContain("{", path);
+			using var response = await owner.GetAsync(path, TestContext.Current.CancellationToken);
+			AssertNoSecret(await response.Text());
+			AssertNoSecret(response.Headers.ToString());
 		}
 
 		void AssertNoSecret(string text) => Assert.All(secrets, secret => Assert.DoesNotContain(secret, text));
@@ -380,7 +361,7 @@ public sealed class BotSettingsTests : ServerTest
 	private async Task<(InMemoryServer Server, HttpClient Owner, BotClient Bot)> StartWithBot()
 	{
 		var server = StartServer();
-		var owner = await PairOwner(server);
+		var owner = server.CreateSignedInClient();
 		return (server, owner, await BotClient.Create(server, owner, Settings));
 	}
 

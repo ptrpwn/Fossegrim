@@ -34,12 +34,11 @@ public sealed class BrokenStreamTests : PlayerTest
 	[Fact]
 	public async Task StreamThatBreaksOffAgainIsSkippedWithAMessage()
 	{
-		var (server, bot, token) = await StartWithEvents();
+		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
 		var item = await Playing(server, bot);
 		var second = await Queued(server, bot, Next, "Never Gonna Give You Up");
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
+		await using var events = await EventClient.Connect(server);
 		connection.FakeAudio.End(TrackEndReason.Error);
 		await connection.FakeAudio.NextPlayed();
 		connection.FakeAudio.Start();
@@ -60,13 +59,12 @@ public sealed class BrokenStreamTests : PlayerTest
 	[Fact]
 	public async Task StreamThatCannotBeOpenedIsSkippedWithAMessage()
 	{
-		var (server, bot, token) = await StartWithEvents();
+		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
 		server.Media.Add(Zoo, "Me at the zoo");
 		server.Media.BreakStream(Zoo, "The video is private.");
 		await ConnectSuccessfully(server, bot);
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
+		await using var events = await EventClient.Connect(server);
 
 		using var response = await bot.Enqueue(Zoo);
 

@@ -4,6 +4,18 @@ using System.Text.RegularExpressions;
 
 namespace Fossegrim.Server.Installation;
 
+/// <summary>What the service runs.</summary>
+internal sealed record ServiceDefinition(string ProgramFile, ServerOptions Options)
+{
+	/// <summary>The options of the server, as on its command line.</summary>
+	public IReadOnlyList<string> Arguments =>
+	[
+		"--data-dir", Options.DataDirectory,
+		.. Options.Listen is { } listen ? (string[])["--listen", listen.ToString()] : [],
+		.. Options.Https ? (string[])["--https"] : [],
+	];
+}
+
 /// <summary>The systemd unit of the service, sandboxed so that the server can change nothing but its data.</summary>
 internal static partial class SystemdUnit
 {
@@ -16,16 +28,16 @@ internal static partial class SystemdUnit
 
 	public static string Text(ServiceDefinition service)
 	{
-		var port = service.Listen?.Port ?? ServerOptions.DefaultPort;
-		var dataDirectory = service.DataDirectory;
+		var port = service.Options.Listen?.Port ?? ServerOptions.DefaultPort;
+		var dataDirectory = service.Options.DataDirectory;
 		string[] commandLine = [service.ProgramFile, .. service.Arguments];
 
 		var text = new StringBuilder();
 		text.AppendLine("# Written by fossegrim-server install-service, which replaces this file when it runs again.");
-		text.AppendLine($"# Other machines reach Fossegrim on TCP port {port}. The firewall has to allow it.");
+		text.AppendLine($"# The web interface is on TCP port {port}. The firewall has to allow it.");
 		text.AppendLine();
 		text.AppendLine("[Unit]");
-		text.AppendLine("Description=Fossegrim music bot");
+		text.AppendLine("Description=Fossegrim music bot for TeamSpeak");
 		text.AppendLine("After=network-online.target");
 		text.AppendLine("Wants=network-online.target");
 		text.AppendLine();

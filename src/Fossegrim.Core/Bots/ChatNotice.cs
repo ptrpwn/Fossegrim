@@ -15,6 +15,9 @@ public abstract record ChatNotice
 	/// <param name="Limit">How many tracks a playlist adds at most.</param>
 	public sealed record PlaylistAdded(int Count, int Limit) : ChatNotice;
 
+	/// <summary>The track starts right away, as asked.</summary>
+	public sealed record PlaysNow(TrackInfo Track) : ChatNotice;
+
 	/// <param name="RequestedBy">The name of whoever asked for it.</param>
 	public sealed record NowPlaying(TrackInfo Track, string RequestedBy) : ChatNotice;
 
@@ -30,16 +33,40 @@ public abstract record ChatNotice
 	/// <summary>What plays now, or that nothing does.</summary>
 	public sealed record Current(PlayerView Player) : ChatNotice;
 
-	/// <summary>The start of the queue.</summary>
-	/// <param name="Next">The items that play next, in this order.</param>
-	/// <param name="Total">How many items the whole queue has.</param>
-	public sealed record Queue(IReadOnlyList<QueueItem> Next, int Total) : ChatNotice;
+	/// <summary>What plays, and one page of what plays next.</summary>
+	/// <param name="Page">From 1.</param>
+	public sealed record Playlist(PlaybackView View, int Page) : ChatNotice
+	{
+		/// <summary>How many items one page shows.</summary>
+		public const int PageSize = 10;
+	}
 
-	/// <summary>The chat commands.</summary>
+	/// <summary>The tracks that were played last.</summary>
+	/// <param name="Last">The last one first.</param>
+	public sealed record History(IReadOnlyList<HistoryEntry> Last) : ChatNotice;
+
+	/// <summary>What a search found, to choose from by number.</summary>
+	public sealed record Found(IReadOnlyList<TrackInfo> Tracks) : ChatNotice;
+
+	/// <summary>The chat commands in short.</summary>
 	public sealed record Help : ChatNotice;
 
-	/// <summary>How <c>!play</c> is used, for one that names nothing to play.</summary>
-	public sealed record PlayUsage : ChatNotice;
+	/// <summary>How one command is used: for <c>!help</c> with its name, or when it was used in a way that means nothing.</summary>
+	/// <param name="Command">One of the names the texts know.</param>
+	public sealed record Usage(string Command) : ChatNotice;
+
+	/// <summary>An item has another place in the queue, as asked.</summary>
+	/// <param name="Position">1 for the item that plays next.</param>
+	public sealed record Moved(QueueItem Item, int Position) : ChatNotice;
+
+	public sealed record Shuffled(int Count) : ChatNotice;
+
+	public sealed record Cleared(int Count) : ChatNotice;
+
+	public sealed record Repeating(RepeatMode Mode) : ChatNotice;
+
+	/// <summary>The current item goes on at another position, as asked.</summary>
+	public sealed record WentTo(TimeSpan Position) : ChatNotice;
 
 	/// <summary>The player was paused as asked.</summary>
 	public sealed record Paused : ChatNotice;

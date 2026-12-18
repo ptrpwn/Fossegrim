@@ -12,16 +12,17 @@ namespace Fossegrim.Server.Tests;
 internal sealed record CommandRun(int ExitCode, string Output, string Error)
 {
 	/// <param name="replaceServices">Replaces more of what is outside of the server.</param>
+	/// <param name="input">What is piped into the program.</param>
 	public static async Task<CommandRun> Start(string[] args, TimeProvider clock,
-		Action<IServiceCollection>? replaceServices = null)
+		Action<IServiceCollection>? replaceServices = null, string input = "")
 	{
 		using var output = new StringWriter();
 		using var error = new StringWriter();
-		var exitCode = await ServerProgram.RunAsync(args, output, error, services =>
+		var exitCode = await ServerProgram.RunAsync(args, new ConsoleInput(new StringReader(input)), output, error, services =>
 		{
 			services.Replace(ServiceDescriptor.Singleton(clock));
 			new FakeTools().ReplaceIn(services, dataDirectory: null);
-			// The machine that runs the tests may have admin rights, as CI on Windows has; the server would refuse to run.
+			// The tests may run as root, as in a container; the server would refuse to run.
 			services.Replace(ServiceDescriptor.Singleton<IOperatingSystem>(new FakeOperatingSystem()));
 			services.AddHostedService<StopAtOnce>();
 			replaceServices?.Invoke(services);

@@ -1,93 +1,62 @@
-using System.Runtime.InteropServices;
-using Fossegrim.Core.Devices;
+using Fossegrim.Core.Logins;
 using Fossegrim.Server.Configuration;
 using Fossegrim.Server.Networking;
-using Fossegrim.Server.Pairing;
-using Fossegrim.Server.Storage;
-using Microsoft.Data.Sqlite;
 
 namespace Fossegrim.Server.Installation;
 
 /// <summary>
-/// install-service: the server as a service that starts with the system and runs as a user without admin rights.
-/// Running it again updates the service and keeps the data.
+/// install-service: the server as a systemd service that starts with the system and runs as a user of its own without any
+/// rights. Running it again updates the service and keeps the data.
 /// </summary>
 internal sealed class ServiceInstaller(
-	IOperatingSystem system,
-	ServerOptions options,
-	DataDirectory directory,
-	Database database,
-	ServerAddressStore serverAddress,
-	PairingService pairing,
-	ConsoleOutput console,
-	TimeProvider time)
+	IOperatingSystem system, ServerOptions options, WebAddress address, LoginService logins, ConsoleOutput console)
 {
-	public static readonly TimeSpan StartTimeout = TimeSpan.FromMinutes(2);
-	public static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
+	public const string ProgramFile = "/opt/fossegrim/fossegrim-server";
+	public const string Command = "/usr/local/bin/fossegrim-server";
 
-	public async Task Install()
+	private const string User = SystemdUnit.User;
+	private const string Unit = SystemdUnit.Name;
+
+	public void Install()
 	{
-		var manager = ManagerFor(system.Platform)
-			?? throw new CommandException("install-service supports Linux with systemd and Windows.");
-		if (!system.HasAdminRights)
-			throw new CommandException(manager.AdminRightsHint);
+		if (!system.IsRoot)
+			throw new CommandException("install-service needs root once. Run it with sudo.");
 		var program = system.ProgramFile
 			?? throw new CommandException("install-service needs the release build of fossegrim-server, which is a single file.");
 
-		var service = new ServiceDefinition(system.InstalledProgramFile, options.DataDirectory, options.Listen, options.PublicAddress);
-		manager.Install(service, whileStopped: () =>
-		{
-			if (!IsSameFile(program, service.ProgramFile))
-				system.CopyProgram(program, service.ProgramFile);
-			if (File.Exists(directory.DatabaseFile))
-				serverAddress.Forget();
-		});
+		EnsureUser();
+		if (system.Run("systemctl", "is-active", "--quiet", Unit).Succeeded)
+			system.Require("systemctl", "stop", Unit);
+		if (program != ProgramFile)
+			system.CopyProgram(program, ProgramFile);
+		system.Link(Command, ProgramFile);
+		if (!SystemdUnit.CreatesDataDirectory(options.DataDirectory))
+			system.Require("install", "-d", "-m", "700", "-o", User, "-g", User, options.DataDirectory);
+		system.WriteFile(SystemdUnit.FilePath, SystemdUnit.Text(new ServiceDefinition(ProgramFile, options)));
+		system.Require("systemctl", "daemon-reload");
+		system.Require("systemctl", "enable", Unit);
+		// Returns once the server says that it is ready, so its database exists from here on.
+		if (!system.Run("systemctl", "start", Unit).Succeeded)
+			throw new CommandException($"The service does not start. Its log says why: journalctl -u {Unit}");
 
-		var address = await WaitUntilReachable(manager);
 		console.WriteLine("Fossegrim runs as a service now and starts with the system.");
-		var firstOwnerCode = pairing.CreateFirstOwnerCode();
-		console.WritePairingLink(address,
-			firstOwnerCode is null ? DeviceRole.Operator : DeviceRole.Owner,
-			firstOwnerCode ?? pairing.CreateCode(DeviceRole.Operator));
-		if (address.IsNetworkAccess)
-			console.WriteLine($"Other machines connect to TCP port {address.Port}. The firewall has to allow it.");
+		console.WriteLine($"Web interface: {address.Url()}");
+		console.WriteLine(logins.HasPassword
+			? "The password is the same as before. A new one: sudo fossegrim-server set-password"
+			: $"Password:      {logins.SetRandomPassword()}   It is shown only this once; change it in the settings.");
 	}
 
-	private IServiceManager? ManagerFor(OSPlatform platform) =>
-		platform == OSPlatform.Linux ? new SystemdServiceManager(system)
-		: platform == OSPlatform.Windows ? new WindowsServiceManager(system)
-		: null;
-
-	private bool IsSameFile(string first, string second) => string.Equals(first, second,
-		system.Platform == OSPlatform.Windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-
-	/// <summary>The service saves where it is reachable once it has started.</summary>
-	private async Task<ServerAddress> WaitUntilReachable(IServiceManager manager)
+	/// <summary>A user that may do nothing but run the server. An existing one is used again, unless it is root.</summary>
+	private void EnsureUser()
 	{
-		var deadline = time.GetUtcNow() + StartTimeout;
-		while (true)
+		var existing = system.Run("id", "-u", User);
+		if (existing.Succeeded)
 		{
-			if (SavedAddress() is { } address)
-				return address;
-			if (time.GetUtcNow() >= deadline)
-				throw new CommandException($"The service has not started within {StartTimeout.TotalMinutes} minutes. {manager.LogHint}");
-			await Task.Delay(PollInterval, time);
+			if (existing.Output.Trim() == "0")
+				throw new CommandException($"The user {User} is root. Fossegrim does not run as root.");
+			return;
 		}
-	}
-
-	private ServerAddress? SavedAddress()
-	{
-		if (!File.Exists(directory.DatabaseFile))
-			return null;
-		try
-		{
-			// The service may still be updating the database.
-			database.RequireCurrentVersion();
-			return serverAddress.Load();
-		}
-		catch (Exception e) when (e is SqliteException or CommandException)
-		{
-			return null;
-		}
+		system.Require("useradd", "--system", "--user-group", "--no-create-home", "--home-dir", options.DataDirectory,
+			"--shell", "/usr/sbin/nologin", User);
 	}
 }

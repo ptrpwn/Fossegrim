@@ -8,8 +8,8 @@ internal interface IBotStorage
 	/// <summary>Stores what the bot is doing. Never throws.</summary>
 	void SaveRuntime(BotRuntime runtime);
 
-	/// <summary>Stores the queue with the current item first. Never throws.</summary>
-	void SaveQueue(IReadOnlyList<QueueItem> queue);
+	/// <summary>Stores the playlist with the current item first in the queue. Never throws.</summary>
+	void SavePlaylist(StoredPlaylist playlist);
 
 	/// <summary>Keeps a played track. Never throws.</summary>
 	void AddToHistory(HistoryEntry entry);

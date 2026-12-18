@@ -1,69 +1,68 @@
 using System.Diagnostics.CodeAnalysis;
-using Fossegrim.Core.Devices;
 
 namespace Fossegrim.Server.Configuration;
 
 internal enum ServerCommand
 {
 	Run,
-	Pair,
+	SetPassword,
 	InstallService,
 	Help,
+	Version,
 }
 
 /// <summary>
 /// The command line in Fossegrim's own form, translated for .NET's configuration.
 /// Unknown arguments are refused, because .NET's configuration would silently ignore them.
 /// </summary>
-internal sealed record CommandLine(ServerCommand Command, DeviceRole PairRole, string[] ConfigurationArguments)
+internal sealed record CommandLine(ServerCommand Command, string[] ConfigurationArguments)
 {
 	public const string Usage = """
 		Usage:
-		  fossegrim-server [options]                 Start the server
-		  fossegrim-server pair [--owner] [options]  Print a pairing link for a new Operator (or Owner) device
-		  fossegrim-server install-service [options] Install the server as a service that starts with the system,
-		                                             start it and print a pairing link. Needs admin rights once
+		  fossegrim-server [options]                  Start the server
+		  fossegrim-server install-service [options]  Install the server as a systemd service, or update it, and start
+		                                              it. Needs root
+		  fossegrim-server set-password [options]     Set the password of the web interface
 
 		Options:
-		  --data-dir <path>       Directory for everything the server keeps
-		  --listen <address:port> Address to listen on (default 127.0.0.1:5443). Any address but loopback, for
-		                          example 0.0.0.0:5443, makes the server reachable from the network with HTTPS
-		  --public-address <host> Domain or IP address for pairing links, if other machines reach the server
-		                          under another address than its own
-		  --desktop               Started by the app on the machine of its user: write a new Owner pairing link
-		                          into a file of the data directory on every start
+		  --data-dir <path>       Directory for everything the server keeps. For a service, and for root,
+		                          /var/lib/fossegrim unless set otherwise
+		  --listen <address:port> Where the web interface can be reached (default: port 5480 on all addresses of
+		                          the machine). Example for this machine alone: 127.0.0.1:5480
+		  --https                 Serve the web interface with HTTPS and a certificate of its own. Browsers warn
+		                          about it once, because nobody vouches for it
+		  --version               Show the version
 		  --help                  Show this text
-
-		Other machines reach the server on the TCP port of --listen (5443 unless set otherwise).
-		The firewall has to allow it.
 
 		Settings of .NET's configuration can be given as --Section:Key=value.
 		""";
 
-	public static bool TryParse(string[] args, [NotNullWhen(true)] out CommandLine? result, [NotNullWhen(false)] out string? error)
+	/// <param name="isRoot">Root runs commands for the service, so its data directory is the default.</param>
+	public static bool TryParse(string[] args, bool isRoot, [NotNullWhen(true)] out CommandLine? result,
+		[NotNullWhen(false)] out string? error)
 	{
-		var isPair = args is ["pair", ..];
-		var isInstall = args is ["install-service", ..];
-		var pairRole = DeviceRole.Operator;
-		var isHelp = false;
+		var command = args switch
+		{
+			["set-password", ..] => ServerCommand.SetPassword,
+			["install-service", ..] => ServerCommand.InstallService,
+			_ => ServerCommand.Run,
+		};
 		var configuration = new List<string>();
 		result = null;
 
-		var remaining = new Queue<string>(isPair || isInstall ? args[1..] : args);
+		var remaining = new Queue<string>(command == ServerCommand.Run ? args : args[1..]);
 		while (remaining.TryDequeue(out var argument))
 		{
 			var (name, value) = argument.Split('=', 2) is [var left, var right] ? (left, right) : (argument, null);
-			if (argument is "--help" or "-h")
+			if (argument is "--help" or "-h" or "--version")
 			{
-				isHelp = true;
+				result = new CommandLine(argument == "--version" ? ServerCommand.Version : ServerCommand.Help, []);
+				error = null;
+				return true;
 			}
-			else if (argument == "--owner" && isPair)
+			if (argument == "--https")
 			{
-				pairRole = DeviceRole.Owner;
-			}
-			else if (argument == "--desktop" && !isPair && !isInstall)
-			{
-				configuration.Add($"--{ServerOptions.DesktopKey}=true");
+				configuration.Add($"--{ServerOptions.HttpsKey}=true");
 			}
 			else if (ConfigurationKey(name) is { } key)
 			{
@@ -87,21 +86,14 @@ internal sealed record CommandLine(ServerCommand Command, DeviceRole PairRole, s
 			}
 		}
 
-		if (isInstall && !configuration.Any(setting => setting.StartsWith($"--{ServerOptions.DataDirectoryKey}=", StringComparison.Ordinal))
-			&& DefaultDataDirectory.ForService() is { } serviceDirectory)
-			configuration.Add($"--{ServerOptions.DataDirectoryKey}={serviceDirectory}");
+		var forService = command == ServerCommand.InstallService || (command == ServerCommand.SetPassword && isRoot);
+		if (forService && !configuration.Any(setting => setting.StartsWith($"--{ServerOptions.DataDirectoryKey}=", StringComparison.Ordinal)))
+			configuration.Add($"--{ServerOptions.DataDirectoryKey}={ServerOptions.ServiceDataDirectory}");
 
-		var command = isHelp ? ServerCommand.Help
-			: isPair ? ServerCommand.Pair
-			: isInstall ? ServerCommand.InstallService
-			: ServerCommand.Run;
-		result = new CommandLine(command, pairRole, [.. configuration]);
+		result = new CommandLine(command, [.. configuration]);
 		error = null;
 		return true;
 	}
-
-	/// <summary>Whether the server runs in desktop mode, started by the app on the machine of its user.</summary>
-	public bool IsDesktop => ConfigurationArguments.Contains($"--{ServerOptions.DesktopKey}=true");
 
 	/// <summary>
 	/// A setting in a section of .NET's configuration, for example <c>--Logging:Console:FormatterName=systemd</c>,
@@ -115,7 +107,6 @@ internal sealed record CommandLine(ServerCommand Command, DeviceRole PairRole, s
 	{
 		"--data-dir" => ServerOptions.DataDirectoryKey,
 		"--listen" => ServerOptions.ListenKey,
-		"--public-address" => ServerOptions.PublicAddressKey,
 		_ => null,
 	};
 }

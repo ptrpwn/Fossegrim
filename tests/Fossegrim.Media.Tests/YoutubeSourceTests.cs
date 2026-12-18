@@ -45,7 +45,7 @@ public sealed class YoutubeSourceTests
 
 		var (request, limits) = Assert.Single(runner.Runs);
 		Assert.Equal("/opt/yt-dlp", request.FileName);
-		Assert.Equal(["--ignore-config", "--no-warnings", "--no-playlist", "--dump-single-json", "--", Zoo], request.Arguments);
+		Assert.Equal(["--ignore-config", "--no-warnings", "--no-playlist", "--format", "bestaudio/best", "--dump-single-json", "--", Zoo], request.Arguments);
 		Assert.Equal(TimeSpan.FromSeconds(30), limits?.Timeout);
 		Assert.True(limits?.MaxOutputBytes > 0);
 		Assert.True(limits?.MaxErrorBytes > 0);
@@ -56,9 +56,33 @@ public sealed class YoutubeSourceTests
 	{
 		runner.AnswerWith("track.json");
 
-		var tracks = await source.ResolveAsync("https://youtu.be/jNQXAC9IVRw", 1, TestContext.Current.CancellationToken);
+		var (tracks, _) = await source.ResolveAsync("https://youtu.be/jNQXAC9IVRw", 1, TestContext.Current.CancellationToken);
 
 		Assert.Equal([new TrackInfo("youtube", Zoo, "Me at the zoo", TimeSpan.FromSeconds(19))], tracks);
+	}
+
+	/// <summary>So that a track that plays at once does not wait for yt-dlp twice.</summary>
+	[Fact]
+	public async Task ResolvingAVideoGivesItsStreamAsWell()
+	{
+		runner.AnswerWith("track.json");
+
+		var (_, stream) = await source.ResolveAsync(Zoo, 1, TestContext.Current.CancellationToken);
+
+		Assert.Contains("itag=251", stream?.Url.Query);
+	}
+
+	[Theory]
+	[InlineData("file:///etc/passwd")]
+	[InlineData("")]
+	public async Task StreamThatIsNoWebAddressIsLeftOut(string url)
+	{
+		runner.AnswerWith($$"""{"title": "Zoo", "url": "{{url}}", "webpage_url": "{{Zoo}}"}""");
+
+		var (tracks, stream) = await source.ResolveAsync(Zoo, 1, TestContext.Current.CancellationToken);
+
+		Assert.Single(tracks);
+		Assert.Null(stream);
 	}
 
 	[Theory]
@@ -93,7 +117,7 @@ public sealed class YoutubeSourceTests
 	{
 		runner.AnswerWith("search.json");
 
-		var tracks = await source.ResolveAsync("me at the zoo", 1, TestContext.Current.CancellationToken);
+		var (tracks, _) = await source.ResolveAsync("me at the zoo", 1, TestContext.Current.CancellationToken);
 
 		Assert.Equal([new TrackInfo("youtube", Zoo, "Me at the zoo", TimeSpan.FromSeconds(19))], tracks);
 	}
@@ -117,7 +141,7 @@ public sealed class YoutubeSourceTests
 	{
 		runner.AnswerWith("search-empty.json");
 
-		var tracks = await source.ResolveAsync("qzxjvkqwpz", 1, TestContext.Current.CancellationToken);
+		var (tracks, _) = await source.ResolveAsync("qzxjvkqwpz", 1, TestContext.Current.CancellationToken);
 
 		Assert.Empty(tracks);
 	}
@@ -160,7 +184,9 @@ public sealed class YoutubeSourceTests
 
 		await source.ResolveAsync(link, 100, TestContext.Current.CancellationToken);
 
-		Assert.Equal(["--ignore-config", "--no-warnings", "--no-playlist", "--dump-single-json", "--", link], runner.Request.Arguments);
+		Assert.Equal(
+			["--ignore-config", "--no-warnings", "--no-playlist", "--format", "bestaudio/best", "--dump-single-json", "--", link],
+			runner.Request.Arguments);
 	}
 
 	[Fact]
@@ -168,7 +194,7 @@ public sealed class YoutubeSourceTests
 	{
 		runner.AnswerWith("playlist.json");
 
-		var tracks = await source.ResolveAsync(Playlist, 100, TestContext.Current.CancellationToken);
+		var (tracks, _) = await source.ResolveAsync(Playlist, 100, TestContext.Current.CancellationToken);
 
 		Assert.Equal(5, tracks.Count);
 		Assert.Equal(
@@ -183,7 +209,7 @@ public sealed class YoutubeSourceTests
 	{
 		runner.AnswerWith("playlist.json");
 
-		var tracks = await source.ResolveAsync(Playlist, 2, TestContext.Current.CancellationToken);
+		var (tracks, _) = await source.ResolveAsync(Playlist, 2, TestContext.Current.CancellationToken);
 
 		Assert.Equal(["fOT0BUpITw8", "NFvDHYMzj9U"], tracks.Select(track => track.Link[^11..]));
 	}
@@ -201,7 +227,7 @@ public sealed class YoutubeSourceTests
 			]}
 			""");
 
-		var tracks = await source.ResolveAsync(Playlist, 100, TestContext.Current.CancellationToken);
+		var (tracks, _) = await source.ResolveAsync(Playlist, 100, TestContext.Current.CancellationToken);
 
 		Assert.Equal([new TrackInfo("youtube", Zoo, "Me at the zoo", TimeSpan.FromSeconds(19))], tracks);
 	}

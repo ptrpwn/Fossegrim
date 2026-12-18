@@ -56,6 +56,9 @@ internal sealed partial class Bot
 	// Whether someone stopped the player. Then nothing starts by itself until someone plays or adds something.
 	private bool held;
 
+	// The item that played when someone stopped the player, which plays again when someone plays. Null once something started.
+	private Guid? stopped;
+
 	/// <summary>The last played tracks, newest first.</summary>
 	public IReadOnlyList<HistoryEntry> History => history;
 
@@ -80,11 +83,23 @@ internal sealed partial class Bot
 	public async Task<Result<PlayerView>> Seek(Guid current, TimeSpan position) =>
 		(await Ask(new BotMessage.Seek(current, position))).Then(player => player);
 
+	/// <param name="current">The item the caller saw playing; <c>null</c> for none, which starts the queue.</param>
 	/// <param name="onlyOf">The requester whose items alone may be skipped; <c>null</c> for anyone's.</param>
-	public async Task<Result<PlayerView>> Skip(Guid current, string? onlyOf) =>
+	public async Task<Result<PlayerView>> Skip(Guid? current, string? onlyOf) =>
 		(await Ask(new BotMessage.Skip(current, onlyOf))).Then(player => player);
 
-	/// <summary>Resumes what is paused, or starts the queue.</summary>
+	public async Task<Result<PlayerView>> Previous() => (await Ask(new BotMessage.Previous())).Then(player => player);
+
+	public async Task<Result<QueueItem>> Jump(Guid item) => (await Ask(new BotMessage.Jump(item))).Then(jumped => jumped);
+
+	public async Task<Result<int>> Shuffle() => (await Ask(new BotMessage.Shuffle())).Then(count => count);
+
+	public async Task<Result<int>> Clear() => (await Ask(new BotMessage.Clear())).Then(count => count);
+
+	public async Task<Result<PlayerView>> SetRepeat(RepeatMode mode) =>
+		(await Ask(new BotMessage.SetRepeat(mode))).Then(player => player);
+
+	/// <summary>Resumes what is paused, plays again what was stopped, or starts the queue.</summary>
 	private Result<PlayerView> HandlePlay()
 	{
 		held = false;
@@ -103,6 +118,9 @@ internal sealed partial class Bot
 		case PlayerState.Paused:
 			resumeOnConnect = true;
 			break;
+
+		case PlayerState.Idle when stopped is { } last && state.Played.LastOrDefault()?.Id == last:
+			return HandlePrevious();
 
 		case PlayerState.Idle when state.Queue.IsEmpty:
 			return Refusal.QueueEmpty;
@@ -126,21 +144,89 @@ internal sealed partial class Bot
 	private Result<PlayerView> HandleStop()
 	{
 		held = true;
-		if (state.Player.State != PlayerState.Idle)
-			GoIdle();
+		playNow.Clear();
+		if (state.Player.Current is { } current)
+		{
+			var (queue, played) = WithoutCurrent(state.Queue);
+			GoIdle(queue, played);
+			stopped = current.Id;
+		}
+		return state.Player;
+	}
+
+	private Result<PlayerView> HandlePrevious()
+	{
+		if (state.Played.LastOrDefault() is not { } previous)
+			return Refusal.NoPreviousTrack;
+		held = false;
+		// While everything repeats, it waits at the end of the queue as well.
+		var queue = state.Queue.RemoveAll(item => item.Id == previous.Id);
+		if (state.Player.Current is { } current)
+			queue = queue.Insert(0, current);
+		Advance(queue.Insert(0, previous), state.Played.RemoveAt(state.Played.Count - 1));
+		return state.Player;
+	}
+
+	private Result<QueueItem> HandleJump(Guid id)
+	{
+		if (state.Queue.Find(item => item.Id == id) is not { } wanted)
+			return Refusal.ItemNotFound;
+		held = false;
+		if (wanted.IsResolved)
+		{
+			var (queue, played) = WithoutCurrent(state.Queue.Remove(wanted));
+			Advance(queue.Insert(0, wanted), played);
+		}
+		else
+			playNow.Add(id);
+		return wanted;
+	}
+
+	private Result<int> HandleShuffle()
+	{
+		var items = state.Queue.ToArray();
+		Random.Shared.Shuffle(items);
+		Change(state with { Queue = [.. items] });
+		return items.Length;
+	}
+
+	private Result<int> HandleClear()
+	{
+		var count = state.Queue.Count;
+		// Whatever they are resolved to later is dropped.
+		foreach (var item in state.Queue)
+		{
+			origins.Remove(item.Id);
+			playNow.Remove(item.Id);
+		}
+		if (count > 0)
+			Change(state with { Queue = [] });
+		return count;
+	}
+
+	private Result<PlayerView> HandleRepeat(RepeatMode mode)
+	{
+		Change(state with { Player = state.Player with { Repeat = mode } });
 		return state.Player;
 	}
 
 	private Result<QueueItem> HandleRemove(Guid id, string? onlyOf)
 	{
 		if (state.Player.Current is { } current && current.Id == id)
-			return HandleSkip(id, onlyOf).Then<QueueItem>(_ => current);
+		{
+			if (!IsOf(current, onlyOf))
+				return Refusal.NotOwnItem;
+			held = false;
+			Advance(state.Queue, state.Played);
+			return current;
+		}
 		if (state.Queue.Find(item => item.Id == id) is not { } removed)
 			return Refusal.ItemNotFound;
 		if (!IsOf(removed, onlyOf))
 			return Refusal.NotOwnItem;
 		// Whatever it is resolved to later is dropped.
 		origins.Remove(id);
+		playNow.Remove(id);
 		Change(state with { Queue = state.Queue.Remove(removed) });
 		return removed;
 	}
@@ -196,13 +282,15 @@ internal sealed partial class Bot
 		return state.Player;
 	}
 
-	/// <summary>Also when paused: the next item plays.</summary>
-	private Result<PlayerView> HandleSkip(Guid current, string? onlyOf)
+	/// <summary>Also when paused: the next item plays. When nothing plays, the queue starts.</summary>
+	private Result<PlayerView> HandleSkip(Guid? current, string? onlyOf)
 	{
-		if (state.Player.Current is not { } playing || playing.Id != current)
+		if (state.Player.Current?.Id != current)
 			return Refusal.NotCurrent;
-		if (!IsOf(playing, onlyOf))
+		if (state.Player.Current is { } playing && !IsOf(playing, onlyOf))
 			return Refusal.NotOwnItem;
+		if (current is null && state.Queue.IsEmpty)
+			return Refusal.QueueEmpty;
 		held = false;
 		PlayNext();
 		return state.Player;
@@ -274,7 +362,15 @@ internal sealed partial class Bot
 
 		case PlaybackEvent.Ended:
 			playing = null;
-			PlayNext();
+			// Something without any length would start again and again at once.
+			var repeats = state.Player.Position > TimeSpan.Zero;
+			if (repeats && state.Player.Repeat == RepeatMode.One)
+			{
+				retried = false;
+				Start(current, TimeSpan.Zero, KnownStreamOf(current));
+			}
+			else
+				PlayNext(repeats);
 			break;
 		}
 	}
@@ -299,7 +395,8 @@ internal sealed partial class Bot
 		if (item.Track is { } track)
 			Tell(ChatTarget.Channel.Instance, new ChatNotice.TrackFailed(track, failure));
 		events.Publish(new BotEvent.TrackSkipped(Id, state.Version, item, failure));
-		PlayNext();
+		// It does not count as played, so nobody goes back to it.
+		Advance(state.Queue, state.Played);
 	}
 
 	/// <summary>The current item goes on where it was, or the queue starts.</summary>
@@ -343,25 +440,55 @@ internal sealed partial class Bot
 			PlayNext();
 	}
 
-	/// <summary>Starts the first item of the queue, if it can start; otherwise nothing plays.</summary>
-	private void PlayNext()
+	/// <summary>The current item, if there is one, has played, and the queue goes on.</summary>
+	/// <param name="repeats">Whether the current item may play again by itself.</param>
+	private void PlayNext(bool repeats = true)
 	{
-		if (state.Connection.State == ConnectionState.Connected && state.Queue.FirstOrDefault() is { IsResolved: true } next)
+		var (queue, played) = WithoutCurrent(state.Queue, repeats);
+		Advance(queue, played);
+	}
+
+	/// <summary>The playlist once the current item has played. While everything repeats, it also plays again at the end.</summary>
+	private (ImmutableList<QueueItem> Queue, ImmutableList<QueueItem> Played) WithoutCurrent(ImmutableList<QueueItem> queue,
+		bool repeats = true)
+	{
+		if (state.Player.Current is not { } current)
+			return (queue, state.Played);
+		var played = state.Played.RemoveAll(item => item.Id == current.Id).Add(current);
+		if (played.Count > BotState.MaxPlayed)
+			played = played.RemoveRange(0, played.Count - BotState.MaxPlayed);
+		return (repeats && state.Player.Repeat == RepeatMode.All ? queue.Add(current) : queue, played);
+	}
+
+	/// <summary>
+	/// Makes this the playlist and starts the first item of the queue instead of the current one, if it can start; otherwise
+	/// nothing plays.
+	/// </summary>
+	private void Advance(ImmutableList<QueueItem> queue, ImmutableList<QueueItem> played)
+	{
+		if (state.Connection.State == ConnectionState.Connected && queue.FirstOrDefault() is { IsResolved: true } next)
 		{
 			if (playing is not null)
 				StopAudio();
 			retried = false;
 			announced = false;
+			// Its stream may be on its way already; then the start waits for it instead of asking again. One of another item
+			// is kept as long as that plays next.
+			var early = KnownStreamOf(next);
+			if (nextStream is { } fetched && fetched.Fits(next.Id, time))
+			{
+				early = fetched;
+				nextStream = null;
+			}
 			currentStream = null;
-			// Its stream may be on its way already; then the start waits for it instead of asking again.
-			var early = nextStream is { } fetched && fetched.Fits(next.Id, time) ? fetched : null;
-			nextStream = null;
-			Change(state with { Queue = state.Queue.RemoveAt(0) });
+			Change(state with { Queue = queue.RemoveAt(0), Played = played });
 			Start(next, TimeSpan.Zero, early);
 			return;
 		}
-		if (state.Player.State != PlayerState.Idle)
-			GoIdle();
+		if (state.Player.State == PlayerState.Idle)
+			Change(state with { Queue = queue, Played = played });
+		else
+			GoIdle(queue, played);
 	}
 
 	/// <summary>Gets a stream for the item and plays it from there once it is open.</summary>
@@ -369,6 +496,7 @@ internal sealed partial class Bot
 	private void Start(QueueItem item, TimeSpan from, ItemStream? early = null)
 	{
 		CancelStart();
+		stopped = null;
 		starting = new TrackStart(item, from, early);
 		positionPublishedAt = null;
 		Change(state with { Player = state.Player with { State = PlayerState.Starting, Current = item, Position = from } });
@@ -436,13 +564,13 @@ internal sealed partial class Bot
 		starting = null;
 	}
 
-	/// <summary>Drops the current item.</summary>
-	private void GoIdle()
+	/// <summary>Nothing plays any more, and this is the playlist.</summary>
+	private void GoIdle(ImmutableList<QueueItem> queue, ImmutableList<QueueItem> played)
 	{
 		CancelStart();
 		StopAudio();
 		currentStream = null;
-		Change(state with { Player = state.Player.ToIdle() });
+		Change(state with { Queue = queue, Played = played, Player = state.Player.ToIdle() });
 		Describe("");
 	}
 

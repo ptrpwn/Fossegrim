@@ -4,9 +4,7 @@ using Fossegrim.Server.Storage;
 
 namespace Fossegrim.Server.Networking;
 
-/// <summary>
-/// The self-signed certificate of this server. Nobody vouches for it: devices recognize it by its fingerprint.
-/// </summary>
+/// <summary>The self-signed certificate of this server. Nobody vouches for it, so browsers warn about it once.</summary>
 internal sealed class ServerCertificate(SecretFiles secrets, TimeProvider time) : IDisposable
 {
 	// Certificate and private key in one file, so that they always belong together.
@@ -16,7 +14,7 @@ internal sealed class ServerCertificate(SecretFiles secrets, TimeProvider time) 
 
 	private readonly Lazy<X509Certificate2> certificate = new(() => Load(secrets));
 
-	/// <summary>Never replaces a certificate: all devices would have to pair again.</summary>
+	/// <summary>Never replaces a certificate: browsers would warn again.</summary>
 	public void CreateIfMissing()
 	{
 		if (secrets.Read(SecretName) is not null)
@@ -26,9 +24,6 @@ internal sealed class ServerCertificate(SecretFiles secrets, TimeProvider time) 
 	}
 
 	public X509Certificate2 Certificate => certificate.Value;
-
-	/// <summary>SHA-256 of the whole certificate, as lower case hex.</summary>
-	public string Fingerprint => Convert.ToHexStringLower(Certificate.GetCertHash(HashAlgorithmName.SHA256));
 
 	public void Dispose()
 	{
@@ -46,7 +41,7 @@ internal sealed class ServerCertificate(SecretFiles secrets, TimeProvider time) 
 		{
 			throw new CommandException(
 				$"The certificate in {secrets.PathOf(SecretName)} cannot be read. Restore it from a backup, or delete it and "
-				+ "start the server again: it then creates a new one and all devices have to pair again.");
+				+ "start the server again: it then creates a new one.");
 		}
 	}
 

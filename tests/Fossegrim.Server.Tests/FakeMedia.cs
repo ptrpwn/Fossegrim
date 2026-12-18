@@ -81,12 +81,16 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 
 	public bool Accepts(Uri link) => Hosts.Contains(link.Host);
 
-	public async Task<IReadOnlyList<TrackInfo>> ResolveAsync(string query, int maxItems, CancellationToken cancellationToken)
+	/// <summary>Whether resolving gives the stream of the first track with it, as for a link to one video.</summary>
+	public bool GivesStreams { get; set; }
+
+	public async Task<Resolution> ResolveAsync(string query, int maxItems, CancellationToken cancellationToken)
 	{
 		ImmutableInterlocked.Update(ref resolutions, all => all.Add((query, maxItems)));
 		if (!tracks.TryGetValue(query, out var found))
 			throw new MediaException(MediaProblem.Unavailable, "This video is unavailable.");
-		return await found(maxItems).WaitAsync(cancellationToken);
+		var result = await found(maxItems).WaitAsync(cancellationToken);
+		return new Resolution(result, GivesStreams && result.Count > 0 ? StreamOf(result[0]) : null);
 	}
 
 	public async Task<StreamInfo> GetStreamAsync(TrackInfo track, CancellationToken cancellationToken)
@@ -96,8 +100,10 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 			await held.Wait(cancellationToken);
 		if (brokenStreams.TryGetValue(track.Link, out var reason))
 			throw new MediaException(MediaProblem.Unavailable, reason);
-		return new StreamInfo(new Uri($"https://stream.example/{Uri.EscapeDataString(track.Link)}"));
+		return StreamOf(track);
 	}
+
+	private static StreamInfo StreamOf(TrackInfo track) => new(new Uri($"https://stream.example/{Uri.EscapeDataString(track.Link)}"));
 
 	public Task<IAudioSource> OpenAsync(StreamInfo stream, TimeSpan start, CancellationToken cancellationToken)
 	{

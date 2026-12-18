@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 
 namespace Fossegrim.Server.Tests;
 
@@ -26,11 +25,10 @@ public sealed class ProblemDetailsTests : ServerTest
 	{
 		var server = StartServer();
 		await File.WriteAllTextAsync(Path.Combine(DataDirectory, "fossegrim.db"), new string('x', 4096), TestContext.Current.CancellationToken);
-		using var client = server.CreateClient();
+		using var client = server.CreatePageClient();
 		client.DefaultRequestHeaders.Add("Accept", accept);
 
-		using var response = await client.PostAsJsonAsync(
-			"/api/v1/pairing", new { code = "AAAA-AAAA", deviceName = "Test PC" }, TestContext.Current.CancellationToken);
+		using var response = await InMemoryServer.SignIn(client, "correct horse battery");
 
 		Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
 		Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);

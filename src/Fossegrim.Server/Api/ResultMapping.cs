@@ -1,8 +1,6 @@
 using Fossegrim.Core;
 using Fossegrim.Core.Bots;
-using Fossegrim.Core.Devices;
 using Fossegrim.Core.Settings;
-using Microsoft.AspNetCore.SignalR;
 
 namespace Fossegrim.Server.Api;
 
@@ -12,14 +10,6 @@ internal static class ResultMapping
 	{
 		Result<T>.Ok(var value) => ok(value),
 		Result<T>.Refused(var reason) => Problem(reason),
-		_ => throw new ArgumentOutOfRangeException(nameof(result), result, null),
-	};
-
-	/// <summary>For hub methods: the value, or an error that the calling client receives.</summary>
-	public static T ValueOrHubError<T>(this Result<T> result) => result switch
-	{
-		Result<T>.Ok(var value) => value,
-		Result<T>.Refused(var reason) => throw new HubException(Describe(reason).Detail),
 		_ => throw new ArgumentOutOfRangeException(nameof(result), result, null),
 	};
 
@@ -34,7 +24,7 @@ internal static class ResultMapping
 		return reason switch
 		{
 			Refusal.Forbidden => (StatusCodes.Status403Forbidden,
-				"The role of this device does not allow this."),
+				"This is not allowed."),
 			Refusal.BotNotFound => (StatusCodes.Status404NotFound,
 				"There is no such bot."),
 			Refusal.MailboxFull => (StatusCodes.Status503ServiceUnavailable,
@@ -51,20 +41,18 @@ internal static class ResultMapping
 				$"A password must have at most {PasswordChanges.MaxLength} characters."),
 			Refusal.InvalidIdentity => (StatusCodes.Status400BadRequest,
 				"This is not a valid TeamSpeak identity."),
-			Refusal.DeviceNotFound => (StatusCodes.Status404NotFound,
-				"There is no such device."),
-			Refusal.InvalidDeviceName => (StatusCodes.Status400BadRequest,
-				$"The device name must have 1 to {Device.MaxNameLength} characters and no control characters."),
-			Refusal.OwnerCannotBeDemoted => (StatusCodes.Status409Conflict,
-				"An Owner cannot be made an Operator. Revoke the device and pair it again with an Operator code."),
-			Refusal.LastOwner => (StatusCodes.Status409Conflict,
-				"The last Owner cannot be revoked. Make another device Owner first."),
 			Refusal.LinkNotAllowed => (StatusCodes.Status400BadRequest,
 				"Only http and https links to YouTube can be played."),
 			Refusal.NothingPlaying => (StatusCodes.Status409Conflict,
 				"Nothing is playing."),
 			Refusal.QueueEmpty => (StatusCodes.Status409Conflict,
 				"The queue is empty."),
+			Refusal.NoPreviousTrack => (StatusCodes.Status409Conflict,
+				"Nothing played before."),
+			Refusal.ChannelNotJoined => (StatusCodes.Status409Conflict,
+				"The bot cannot join that channel."),
+			Refusal.SearchFailed => (StatusCodes.Status404NotFound,
+				"The search found nothing."),
 			Refusal.ItemNotFound => (StatusCodes.Status404NotFound,
 				"The item is neither queued nor playing."),
 			Refusal.InvalidVolume => (StatusCodes.Status400BadRequest,
@@ -77,7 +65,7 @@ internal static class ResultMapping
 				$"The path of a tool must be complete, from the root of the file system, and have at most {Core.Settings.ToolSettings.MaxPathLength} characters."),
 			Refusal.InvalidChatRoles => (StatusCodes.Status400BadRequest,
 				$"A DJ group or user must have 1 to {ChatRoles.MaxEntryLength} characters and no spaces, and there may be up to {ChatRoles.MaxEntries} of each."),
-			Refusal.ChatControlOff or Refusal.NotInChannel or Refusal.NotOwnItem => (StatusCodes.Status403Forbidden,
+			Refusal.ChatControlOff or Refusal.NotInChannel or Refusal.NotOwnItem or Refusal.MayOnlyAdd => (StatusCodes.Status403Forbidden,
 				"The chat roles of the bot do not allow this."),
 			Refusal.NotConnected => (StatusCodes.Status409Conflict,
 				"The bot is not connected."),

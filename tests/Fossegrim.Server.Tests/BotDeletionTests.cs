@@ -14,7 +14,7 @@ public sealed class BotDeletionTests : PlayerTest
 	public async Task DeletedBotIsNoLongerListed()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		var bot = await BotClient.Create(server, owner, Settings);
 		var kept = await BotClient.Create(server, owner, Settings);
 
@@ -30,7 +30,7 @@ public sealed class BotDeletionTests : PlayerTest
 		var (server, bot) = await StartWithBot();
 		using (var deleted = await bot.Delete())
 			deleted.EnsureSuccessStatusCode();
-		using var client = await PairOwner(server);
+		using var client = server.CreateSignedInClient();
 
 		foreach (var (method, path) in new[]
 			{
@@ -61,22 +61,10 @@ public sealed class BotDeletionTests : PlayerTest
 	}
 
 	[Fact]
-	public async Task OperatorMayNotDeleteABot()
-	{
-		var (server, bot) = await StartWithBot();
-		using var @operator = await PairOperator(server);
-
-		using var response = await bot.As(@operator).Delete();
-
-		Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-		Assert.Equal(bot.Id, (await bot.State()).Id);
-	}
-
-	[Fact]
 	public async Task UnknownBotAnswers404()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 
 		using var response = await owner.Delete($"/api/v1/bots/{Guid.NewGuid()}");
 
@@ -204,41 +192,34 @@ public sealed class BotDeletionTests : PlayerTest
 	}
 
 	[Fact]
-	public async Task ClientsOfTheBotHearThatItIsGone()
+	public async Task PagesHearThatTheBotIsGone()
 	{
-		var (server, bot, token) = await StartWithEvents();
-		var other = await BotClient.Create(server, await PairOwner(server), Settings);
+		var (server, bot) = await StartWithBot();
+		var other = await BotClient.Create(server, server.CreateSignedInClient(), Settings);
 		await ConnectSuccessfully(server.Voice.Connections[0], bot);
-		await using var member = await EventClient.Connect(server, token);
-		await member.Join(bot.Id);
-		await using var outsider = await EventClient.Connect(server, token);
-		await outsider.Join(other.Id);
+		await using var member = await EventClient.Connect(server);
 
 		using (var response = await bot.Delete())
 			response.EnsureSuccessStatusCode();
 
 		Assert.Equal(new BotConnection(ConnectionState.Stopped, null), (await member.Next<BotStateChanged>()).Connection);
 		Assert.Equal(new BotDeleted(bot.Id), await member.Next<BotDeleted>());
-		await Assert.ThrowsAsync<HubException>(() => member.Join(bot.Id));
 		using (await other.Connect())
-			Assert.Equal(other.Id, (await outsider.Next<BotStateChanged>()).BotId);
+			Assert.Equal(other.Id, (await member.Next<BotStateChanged>()).BotId);
 	}
 
 	[Fact]
-	public async Task DeletionIsLoggedWithTheDeviceAndTheBot()
+	public async Task DeletionIsLogged()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		var bot = await BotClient.Create(server, owner, Settings);
-		var device = await owner.Get<PairedDevice>("/api/v1/devices/me");
 
 		using (var response = await bot.Delete())
 			response.EnsureSuccessStatusCode();
 
 		var entry = Assert.Single(server.Logs.Entries, entry => entry.Message.Contains("deleted", StringComparison.Ordinal));
 		Assert.Equal(LogLevel.Information, entry.Level);
-		Assert.Contains(device.Name, entry.Message, StringComparison.Ordinal);
-		Assert.Contains(device.Id.ToString(), entry.Message, StringComparison.Ordinal);
 		Assert.Contains(bot.Id.ToString(), entry.Message, StringComparison.Ordinal);
 	}
 
@@ -246,7 +227,7 @@ public sealed class BotDeletionTests : PlayerTest
 	public async Task NothingOfTheBotIsKept()
 	{
 		var first = StartServer();
-		var (owner, token) = await PairOwnerWithToken(first);
+		var owner = first.CreateSignedInClient();
 		var bot = await BotClient.Create(first, owner, Settings);
 		await bot.SetRoles("nobody", djGroups: ["7"], djUsers: [FakeVoiceConnection.Alice.UniqueId]);
 		await Playing(first, bot);
@@ -259,7 +240,7 @@ public sealed class BotDeletionTests : PlayerTest
 			Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 		first.Dispose();
 		var later = StartServer();
-		using var client = later.CreateClientWithToken(token);
+		using var client = later.CreateSignedInClient();
 
 		Assert.Equal([kept.Id], (await client.Get<BotSummary[]>("/api/v1/bots")).Select(listed => listed.Id));
 		Assert.Single(later.Voice.Connections);
@@ -268,7 +249,7 @@ public sealed class BotDeletionTests : PlayerTest
 		using var database = new SqliteConnection($"Data Source={Path.Combine(DataDirectory, "fossegrim.db")};Pooling=False");
 		database.Open();
 		foreach (var (table, column) in new[]
-			{ ("bots", "id"), ("queue_items", "bot_id"), ("history", "bot_id"), ("dj_groups", "bot_id"), ("dj_users", "bot_id") })
+			{ ("bots", "id"), ("queue_items", "bot_id"), ("played_items", "bot_id"), ("history", "bot_id"), ("dj_groups", "bot_id"), ("dj_users", "bot_id") })
 		{
 			using var command = database.CreateCommand();
 			command.CommandText = $"SELECT count(*) FROM {table} WHERE {column} = $id";

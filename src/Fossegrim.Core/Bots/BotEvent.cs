@@ -10,27 +10,23 @@ public abstract record BotEvent
 	/// <summary>The <see cref="BotState.Version"/> right after the change.</summary>
 	public abstract long Version { get; }
 
-	/// <summary>The lowest role that may receive the event.</summary>
-	public abstract RequesterRole Audience { get; }
-
 	/// <summary>The connection state or the nickname changed. Carries the whole state, but only these parts are new.</summary>
 	public sealed record StateChanged(BotState State) : BotEvent
 	{
 		public override Guid BotId => State.Id;
 
 		public override long Version => State.Version;
-
-		public override RequesterRole Audience => RequesterRole.Operator;
 	}
 
-	/// <summary>Items were added to the queue, removed from it or resolved.</summary>
-	public sealed record QueueChanged(Guid BotId, long Version, IReadOnlyList<QueueItem> Queue) : BotEvent
+	/// <summary>The playlist changed: items were added, removed, moved or resolved, or one of them started or ended.</summary>
+	/// <param name="Queue">What plays next, in this order.</param>
+	/// <param name="Played">What played before, the last one last.</param>
+	public sealed record PlaylistChanged(
+		Guid BotId, long Version, IReadOnlyList<QueueItem> Queue, IReadOnlyList<QueueItem> Played) : BotEvent
 	{
 		public override Guid BotId { get; } = BotId;
 
 		public override long Version { get; } = Version;
-
-		public override RequesterRole Audience => RequesterRole.Operator;
 	}
 
 	/// <summary>The player changed its state or its current item.</summary>
@@ -39,8 +35,6 @@ public abstract record BotEvent
 		public override Guid BotId { get; } = BotId;
 
 		public override long Version { get; } = Version;
-
-		public override RequesterRole Audience => RequesterRole.Operator;
 	}
 
 	/// <summary>The current item played on; nothing else of the player changed. Sent at most about once per second.</summary>
@@ -49,8 +43,6 @@ public abstract record BotEvent
 		public override Guid BotId { get; } = BotId;
 
 		public override long Version { get; } = Version;
-
-		public override RequesterRole Audience => RequesterRole.Operator;
 	}
 
 	/// <summary>An item was skipped because it could not be played.</summary>
@@ -60,8 +52,6 @@ public abstract record BotEvent
 		public override Guid BotId { get; } = BotId;
 
 		public override long Version { get; } = Version;
-
-		public override RequesterRole Audience => RequesterRole.Operator;
 	}
 
 	/// <summary>Nothing could be played for an item, so it was removed from the queue.</summary>
@@ -71,8 +61,6 @@ public abstract record BotEvent
 		public override Guid BotId { get; } = BotId;
 
 		public override long Version { get; } = Version;
-
-		public override RequesterRole Audience => RequesterRole.Operator;
 	}
 
 	/// <summary>The bot was deleted. Nothing more is published about it.</summary>
@@ -82,8 +70,6 @@ public abstract record BotEvent
 		public override Guid BotId { get; } = BotId;
 
 		public override long Version { get; } = Version;
-
-		public override RequesterRole Audience => RequesterRole.Operator;
 	}
 
 	/// <summary>The settings changed.</summary>
@@ -92,7 +78,5 @@ public abstract record BotEvent
 		public override Guid BotId { get; } = BotId;
 
 		public override long Version { get; } = Version;
-
-		public override RequesterRole Audience => RequesterRole.Owner;
 	}
 }

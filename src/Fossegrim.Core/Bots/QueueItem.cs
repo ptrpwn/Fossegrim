@@ -28,6 +28,9 @@ public sealed record PlayerView(PlayerState State, QueueItem? Current, int Volum
 	/// <summary>How far the current item got, as far as it is known.</summary>
 	public TimeSpan Position { get; init; }
 
+	/// <summary>What happens when an item ends.</summary>
+	public RepeatMode Repeat { get; init; }
+
 	/// <summary>Nothing plays; the volume stays.</summary>
 	public PlayerView ToIdle() => this with { State = PlayerState.Idle, Current = null, Position = TimeSpan.Zero };
 }
@@ -35,6 +38,31 @@ public sealed record PlayerView(PlayerState State, QueueItem? Current, int Volum
 /// <summary>What plays and what follows, as anyone who listens may know it.</summary>
 /// <param name="Queue">What plays after the current item, in this order.</param>
 public sealed record PlaybackView(PlayerView Player, ImmutableList<QueueItem> Queue);
+
+/// <summary>Where something new goes.</summary>
+public enum Placement
+{
+	/// <summary>Behind everything else.</summary>
+	Last,
+
+	/// <summary>Right after the current item.</summary>
+	Next,
+
+	/// <summary>Instead of the current item, as soon as it is found. The queue goes on afterwards.</summary>
+	Now,
+}
+
+public enum RepeatMode
+{
+	/// <summary>Each item plays once.</summary>
+	Off,
+
+	/// <summary>The current item plays again and again, until someone goes on.</summary>
+	One,
+
+	/// <summary>What has played goes to the end of the queue again.</summary>
+	All,
+}
 
 public enum PlayerState
 {

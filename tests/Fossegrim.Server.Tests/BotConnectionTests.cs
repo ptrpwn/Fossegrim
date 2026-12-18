@@ -172,7 +172,7 @@ public sealed class BotConnectionTests : BotTest
 	public async Task OneBotDoesNotAffectAnother()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		var first = await BotClient.Create(server, owner, Settings);
 		var second = await BotClient.Create(server, owner, Settings);
 
@@ -182,26 +182,13 @@ public sealed class BotConnectionTests : BotTest
 		Assert.Equal(ConnectionState.Stopped, (await first.State()).Connection.State);
 	}
 
-	[Fact]
-	public async Task OperatorMayConnectAndDisconnect()
-	{
-		var (server, bot) = await StartWithBot();
-		using var client = await PairOperator(server);
-		var asOperator = bot.As(client);
-
-		await ConnectSuccessfully(server, asOperator);
-		using var response = await asOperator.Disconnect();
-
-		Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-	}
-
 	[Theory]
 	[InlineData("connect")]
 	[InlineData("disconnect")]
 	public async Task UnknownBotAnswers404(string action)
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 
 		using var response = await owner.Post($"/api/v1/bots/{Guid.NewGuid()}/{action}");
 

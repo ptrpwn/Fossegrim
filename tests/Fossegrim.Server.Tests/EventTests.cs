@@ -1,13 +1,10 @@
 using System.Net;
-using System.Text.Json;
 using Fossegrim.Contracts;
-using Microsoft.AspNetCore.Http.Connections;
-using Microsoft.AspNetCore.SignalR;
-using Microsoft.Data.Sqlite;
+using Fossegrim.Server.Events;
 
 namespace Fossegrim.Server.Tests;
 
-/// <summary>What clients are told without asking.</summary>
+/// <summary>What an open web page is told without asking.</summary>
 public sealed class EventTests : ServerTest
 {
 	private static readonly object Settings = new { serverAddress = "ts.example.net", nickname = "Music" };
@@ -16,17 +13,12 @@ public sealed class EventTests : ServerTest
 	private const string Identity = "MCoDAgbAAgEgAiEA/nlJni5tVdlScGN7aNXC5c5W8wqv4dNYvyJWYa9H1qo=";
 	private const ulong KeyOffset = 254;
 
-	[Theory]
-	[InlineData(HttpTransportType.WebSockets)]
-	[InlineData(HttpTransportType.ServerSentEvents)]
-	[InlineData(HttpTransportType.LongPolling)]
-	public async Task MemberOfABotHearsEveryChangeOfItsConnection(HttpTransportType transport)
+	[Fact]
+	public async Task PageHearsEveryChangeOfAConnection()
 	{
 		var server = StartServer();
-		var (owner, token) = await PairOwnerWithToken(server);
-		var bot = await BotClient.Create(server, owner, Settings);
-		await using var events = await EventClient.Connect(server, token, transport);
-		await events.Join(bot.Id);
+		var bot = await BotClient.Create(server, server.CreateSignedInClient(), Settings);
+		await using var events = await EventClient.Connect(server);
 
 		using var connecting = await bot.Connect();
 		Assert.Equal(ConnectionState.Connecting, (await events.Next<BotStateChanged>()).Connection.State);
@@ -44,66 +36,38 @@ public sealed class EventTests : ServerTest
 	}
 
 	[Fact]
-	public async Task OnlyJoinedBotsAreHeard()
+	public async Task PageBeginsWithAllBotsAsTheyAre()
 	{
 		var server = StartServer();
-		var (owner, token) = await PairOwnerWithToken(server);
-		var first = await BotClient.Create(server, owner, Settings);
-		var second = await BotClient.Create(server, owner, Settings);
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(first.Id);
+		var first = await BotClient.Create(server, server.CreateSignedInClient(), Settings);
+		var second = await BotClient.Create(server, server.CreateSignedInClient(), Settings);
 
-		using var other = await second.Connect();
-		using var joined = await first.Connect();
+		await using var events = await EventClient.Connect(server);
 
-		Assert.Equal(first.Id, (await events.Next<BotStateChanged>()).BotId);
+		Assert.Equal([first.Id, second.Id], events.Snapshot.Select(bot => bot.Id));
+		Assert.Equivalent(await first.State(), events.Snapshot[0], strict: true);
 	}
 
 	[Fact]
-	public async Task LeftBotIsNoLongerHeard()
+	public async Task EveryPageIsTold()
 	{
 		var server = StartServer();
-		var (owner, token) = await PairOwnerWithToken(server);
-		var first = await BotClient.Create(server, owner, Settings);
-		var second = await BotClient.Create(server, owner, Settings);
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(first.Id);
-		await events.Join(second.Id);
-
-		await events.Leave(first.Id);
-		using var left = await first.Connect();
-		using var stillJoined = await second.Connect();
-
-		Assert.Equal(second.Id, (await events.Next<BotStateChanged>()).BotId);
-	}
-
-	[Fact]
-	public async Task EveryConnectionIsTold()
-	{
-		var server = StartServer();
-		var (owner, ownerToken) = await PairOwnerWithToken(server);
-		var (_, operatorToken) = await PairOperatorWithToken(server);
-		var bot = await BotClient.Create(server, owner, Settings);
-		await using var first = await EventClient.Connect(server, ownerToken);
-		await using var second = await EventClient.Connect(server, ownerToken);
-		await using var asOperator = await EventClient.Connect(server, operatorToken);
-		foreach (var client in new[] { first, second, asOperator })
-			await client.Join(bot.Id);
+		var bot = await BotClient.Create(server, server.CreateSignedInClient(), Settings);
+		await using var first = await EventClient.Connect(server);
+		await using var second = await EventClient.Connect(server);
 
 		using var connecting = await bot.Connect();
 
-		foreach (var client in new[] { first, second, asOperator })
-			Assert.Equal(ConnectionState.Connecting, (await client.Next<BotStateChanged>()).Connection.State);
+		foreach (var page in new[] { first, second })
+			Assert.Equal(ConnectionState.Connecting, (await page.Next<BotStateChanged>()).Connection.State);
 	}
 
 	[Fact]
-	public async Task OwnersHearOfChangedSettings()
+	public async Task PageHearsOfChangedSettings()
 	{
 		var server = StartServer();
-		var (owner, token) = await PairOwnerWithToken(server);
-		var bot = await BotClient.Create(server, owner, Settings);
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
+		var bot = await BotClient.Create(server, server.CreateSignedInClient(), Settings);
+		await using var events = await EventClient.Connect(server);
 
 		using var changed = await bot.Put("settings",
 			new { serverAddress = "ts.example.org", nickname = "Music", channel = "Lobby", serverPassword = "server-pw" });
@@ -118,54 +82,14 @@ public sealed class EventTests : ServerTest
 	}
 
 	[Fact]
-	public async Task ImportedIdentityChangesTheSettings()
-	{
-		var server = StartServer();
-		var (owner, token) = await PairOwnerWithToken(server);
-		var bot = await BotClient.Create(server, owner, Settings);
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
-		var before = (await bot.State()).Version;
-
-		using var imported = await bot.Put("identity", new { identity = Identity, keyOffset = KeyOffset });
-
-		Assert.True((await events.Next<BotSettingsChanged>()).Version > before);
-	}
-
-	[Fact]
-	public async Task SettingsAreNotToldToOperators()
-	{
-		var server = StartServer();
-		var (owner, ownerToken) = await PairOwnerWithToken(server);
-		var (_, operatorToken) = await PairOperatorWithToken(server);
-		var bot = await BotClient.Create(server, owner, Settings);
-		await using var asOwner = await EventClient.Connect(server, ownerToken);
-		await using var asOperator = await EventClient.Connect(server, operatorToken);
-		await asOwner.Join(bot.Id);
-		await asOperator.Join(bot.Id);
-
-		using var changed = await bot.Put("settings", new { serverAddress = "ts.example.net", nickname = "Radio" });
-
-		var settings = await asOwner.Next<BotSettingsChanged>();
-		var state = await asOwner.Next<BotStateChanged>();
-		Assert.Equal("Radio", settings.Settings.Nickname);
-		Assert.Equal("Radio", state.Nickname);
-		Assert.True(state.Version > settings.Version);
-		// The operator's first event is the one that comes after the settings.
-		Assert.Equal(state, await asOperator.Next<BotStateChanged>());
-	}
-
-	[Fact]
 	public async Task NoEventContainsASecret()
 	{
 		var server = StartServer();
-		var (owner, token) = await PairOwnerWithToken(server);
-		var bot = await BotClient.Create(server, owner, new
+		var bot = await BotClient.Create(server, server.CreateSignedInClient(), new
 		{
 			serverAddress = "ts.example.net", nickname = "Music", serverPassword = "server-pw", channelPassword = "channel-pw",
 		});
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
+		await using var events = await EventClient.Connect(server);
 
 		using var changed = await bot.Put("settings", new
 		{
@@ -185,7 +109,7 @@ public sealed class EventTests : ServerTest
 	public async Task NoEventOfTheCoreCarriesASecret()
 	{
 		var server = StartServer();
-		var bot = await BotClient.Create(server, await PairOwner(server), new
+		var bot = await BotClient.Create(server, server.CreateSignedInClient(), new
 		{
 			serverAddress = "ts.example.net", nickname = "Music", serverPassword = "server-pw", channelPassword = "channel-pw",
 		});
@@ -198,151 +122,74 @@ public sealed class EventTests : ServerTest
 	}
 
 	[Fact]
-	public async Task RoleIsCheckedWhenAnEventIsSent()
+	public async Task PageEndsWhenItsLoginDoes()
 	{
 		var server = StartServer();
-		var (owner, _) = await PairOwnerWithToken(server);
-		var device = await server.Pair(server.PrintedCode());
-		var bot = await BotClient.Create(server, owner, Settings);
-		await using var events = await EventClient.Connect(server, device.Token);
-		await events.Join(bot.Id);
+		using var client = server.CreateSignedInClient();
+		await using var events = await EventClient.Connect(client);
+		var quiet = Clock.TimerStarts(EventStream.KeepAlive);
+		using (await client.Post("/api/v1/logout"))
+		{
+		}
 
-		ChangeDevice($"UPDATE devices SET role = 'Operator' WHERE id = '{device.DeviceId}'");
-		using var changed = await bot.Put("settings", new { serverAddress = "ts.example.net", nickname = "Radio" });
+		// The page may have begun to wait before this test looked for it.
+		while (!events.Closed.IsCompleted)
+		{
+			Clock.Advance(EventStream.KeepAlive);
+			await Task.WhenAny(events.Closed, quiet, Task.Delay(50, TestContext.Current.CancellationToken));
+		}
 
-		Assert.Equal("Radio", (await events.Next<BotStateChanged>()).Nickname);
-	}
-
-	[Fact]
-	public async Task DeviceThatIsNoLongerPairedIsDroppedWithTheNextEvent()
-	{
-		var server = StartServer();
-		var (owner, _) = await PairOwnerWithToken(server);
-		var device = await server.Pair(await PairCommandCode());
-		var bot = await BotClient.Create(server, owner, Settings);
-		await using var events = await EventClient.Connect(server, device.Token);
-		await events.Join(bot.Id);
-
-		ChangeDevice($"DELETE FROM devices WHERE id = '{device.DeviceId}'");
-		using var connecting = await bot.Connect();
-
-		await events.Closed;
-		Assert.Empty(events.Raw);
-	}
-
-	[Fact]
-	public async Task DeviceThatIsNoLongerPairedCannotJoin()
-	{
-		var server = StartServer();
-		var (owner, _) = await PairOwnerWithToken(server);
-		var device = await server.Pair(await PairCommandCode());
-		var bot = await BotClient.Create(server, owner, Settings);
-		await using var events = await EventClient.Connect(server, device.Token);
-
-		ChangeDevice($"DELETE FROM devices WHERE id = '{device.DeviceId}'");
-
-		await Assert.ThrowsAnyAsync<Exception>(() => events.Join(bot.Id));
 		await events.Closed;
 	}
 
 	[Fact]
-	public async Task ClientThatDoesNotReadHoldsUpNobodyAndIsDropped()
+	public async Task QuietPageHearsThatTheServerIsStillThere()
 	{
 		var server = StartServer();
-		var (owner, token) = await PairOwnerWithToken(server);
-		var bot = await BotClient.Create(server, owner, Settings);
-		await using var reading = await EventClient.Connect(server, token);
-		await reading.Join(bot.Id);
-		using var stalled = server.CreateClientWithToken(token);
-		var stalledId = await JoinWithoutReading(stalled, bot.Id);
+		await using var events = await EventClient.Connect(server);
 
-		// Far more than fits into the buffers of the stalled connection.
-		for (var i = 0; i < 400; i++)
+		await Eventually.Until(
+			() =>
+			{
+				Clock.Advance(EventStream.KeepAlive);
+				return Task.FromResult(events.KeptAlive);
+			},
+			count => count > 1);
+	}
+
+	/// <summary>Nothing reads from the connection, and far more is sent than fits into its buffers.</summary>
+	[Fact]
+	public async Task PageThatDoesNotReadHoldsUpNobody()
+	{
+		var server = StartServer();
+		var bot = await BotClient.Create(server, server.CreateSignedInClient(), Settings);
+		using var client = server.CreateSignedInClient();
+		using var stalled = await client.GetAsync(
+			EventClient.Path, HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
+		await using var reading = await EventClient.Connect(server);
+
+		for (var i = 0; i < 600; i++)
 		{
 			using var connecting = await bot.Connect();
 			using var stopped = await bot.Disconnect();
-			// The client that reads keeps up, however slowly the server sends.
 			var version = (await stopped.Read<BotState>()).Version;
 			while ((await reading.Next<BotStateChanged>()).Version < version)
 			{
 			}
 		}
 
-		Assert.True(await IsDropped(stalled, stalledId));
+		Assert.Equal(ConnectionState.Stopped, (await bot.State()).Connection.State);
 	}
 
 	[Fact]
-	public async Task UnknownBotCannotBeJoined()
+	public async Task NobodyHearsAnythingWithoutALogin()
 	{
-		var server = StartServer();
-		var device = await server.Pair(server.PrintedCode());
-		await using var events = await EventClient.Connect(server, device.Token);
+		using var client = StartServer().CreatePageClient();
 
-		var error = await Assert.ThrowsAsync<HubException>(() => events.Join(Guid.NewGuid()));
+		using var response = await client.GetAsync(
+			EventClient.Path, HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
 
-		Assert.Contains("There is no such bot.", error.Message, StringComparison.Ordinal);
-	}
-
-	[Theory]
-	[InlineData(null)]
-	[InlineData("")]
-	[InlineData("wrong-token")]
-	public async Task ConnectionWithoutValidTokenIsRejected(string? token)
-	{
-		var server = StartServer();
-		await server.Pair(server.PrintedCode());
-
-		foreach (var transport in new[] { HttpTransportType.WebSockets, HttpTransportType.ServerSentEvents, HttpTransportType.LongPolling })
-		{
-			var error = await Assert.ThrowsAsync<HttpRequestException>(() => EventClient.Connect(server, token, transport));
-			Assert.Equal(HttpStatusCode.Unauthorized, error.StatusCode);
-		}
-	}
-
-	[Fact]
-	public async Task ConnectionWithATokenIsAccepted()
-	{
-		var server = StartServer();
-		var device = await server.Pair(server.PrintedCode());
-
-		await using var client = await EventClient.Connect(server, device.Token);
-	}
-
-	// Test server of ASP.NET Core: "Incomplete handshake, status code: 401"
-	[Fact]
-	public async Task WebSocketWithoutNegotiationNeedsATokenToo()
-	{
-		var server = StartServer();
-
-		var error = await Assert.ThrowsAnyAsync<Exception>(() => EventClient.Connect(server, "wrong-token", skipNegotiation: true));
-
-		Assert.Contains("401", error.ToString(), StringComparison.Ordinal);
-	}
-
-	/// <summary>Addresses end up in logs.</summary>
-	[Fact]
-	public async Task TokenInTheAddressIsNotAccepted()
-	{
-		var server = StartServer();
-		var device = await server.Pair(server.PrintedCode());
-
-		var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
-			EventClient.Connect(server, null, query: $"?access_token={device.Token}"));
-
-		Assert.Equal(HttpStatusCode.Unauthorized, error.StatusCode);
-	}
-
-	/// <summary>
-	/// Changes a device behind the back of the server. The API cannot demote, and a revocation through it closes the
-	/// connections at once, so these tests check what holds when the server is not told.
-	/// </summary>
-	private void ChangeDevice(string sql)
-	{
-		using var connection = new SqliteConnection($"Data Source={Path.Combine(DataDirectory, "fossegrim.db")};Pooling=False");
-		connection.Open();
-		using var command = connection.CreateCommand();
-		command.CommandText = sql;
-		Assert.Equal(1, command.ExecuteNonQuery());
+		Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
 	}
 
 	private static bool HoldsASecret(object? value) => value switch
@@ -354,45 +201,4 @@ public sealed class EventTests : ServerTest
 			.Where(property => property.GetIndexParameters().Length == 0)
 			.Any(property => HoldsASecret(property.GetValue(value))),
 	};
-
-	/// <summary>Joins a bot over long polling and then stops polling. Returns the ID of the connection.</summary>
-	private static async Task<string> JoinWithoutReading(HttpClient client, Guid botId)
-	{
-		using var negotiation = await client.Post($"{EventClient.Path}/negotiate?negotiateVersion=1");
-		var id = (await negotiation.Read<JsonElement>()).GetProperty("connectionToken").GetString();
-		var path = $"{EventClient.Path}?id={id}";
-		using var started = await client.GetAsync(path, TestContext.Current.CancellationToken);
-		started.EnsureSuccessStatusCode();
-		await Send($$"""{"protocol":"json","version":1}""");
-		await Send($$"""{"type":1,"invocationId":"1","target":"JoinBot","arguments":["{{botId}}"]}""");
-		var received = "";
-		while (!received.Contains("\"invocationId\":\"1\"", StringComparison.Ordinal))
-		{
-			using var poll = await client.GetAsync(path, TestContext.Current.CancellationToken);
-			received += await poll.Text();
-		}
-		Assert.DoesNotContain("error", received, StringComparison.Ordinal);
-		return id!;
-
-		async Task Send(string message)
-		{
-			using var content = new StringContent(message + '\u001e');
-			using var response = await client.PostAsync(path, content, TestContext.Current.CancellationToken);
-			response.EnsureSuccessStatusCode();
-		}
-	}
-
-	/// <summary>Reads what is left for a long polling connection and tells whether the server ends it then.</summary>
-	private static async Task<bool> IsDropped(HttpClient client, string connectionId)
-	{
-		using var patience = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-		patience.CancelAfter(TimeSpan.FromSeconds(10));
-		while (true)
-		{
-			using var poll = await client.GetAsync($"{EventClient.Path}?id={connectionId}", patience.Token);
-			if (poll.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.NotFound)
-				return true;
-			poll.EnsureSuccessStatusCode();
-		}
-	}
 }

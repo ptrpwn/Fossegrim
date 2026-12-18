@@ -15,10 +15,12 @@ internal sealed class SecretFiles(DataDirectory directory)
 	{
 		var temporary = PathOf($"{name}.new");
 		File.Delete(temporary);
-		var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-		// On Windows the file inherits the permissions of the directory.
-		if (!OperatingSystem.IsWindows())
-			options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+		var options = new FileStreamOptions
+		{
+			Mode = FileMode.CreateNew,
+			Access = FileAccess.Write,
+			UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+		};
 		using (var file = new FileStream(temporary, options))
 		{
 			file.Write(content);

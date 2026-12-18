@@ -100,7 +100,7 @@ public sealed class ToolTests : BotTest
 	public async Task YtDlpUsesManagedCopyWithUpdatesByDefault()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 
 		Assert.Equal(
 			"""{"source":"managed","path":null,"updates":true,"denoPath":null}""",
@@ -112,7 +112,7 @@ public sealed class ToolTests : BotTest
 	{
 		var path = AbsolutePath("opt", "yt-dlp", "yt-dlp");
 		var server = StartServer(prepare: server => server.Tools.InstallAt(path, _ => new ProcessResult(0, "2026.10.26\n", "")));
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		await server.CheckedStatus();
 		var asked = server.Tools.GitHub.Requests.Count;
 
@@ -129,7 +129,7 @@ public sealed class ToolTests : BotTest
 	public async Task SystemYtDlpIsKeptAfterARestart()
 	{
 		var first = StartServer();
-		using (var owner = await PairOwner(first))
+		using (var owner = first.CreateSignedInClient())
 		using (await Put(owner, """{"ytDlp":{"source":"system","updates":false}}""")) { }
 		first.Dispose();
 
@@ -148,7 +148,7 @@ public sealed class ToolTests : BotTest
 	{
 		var path = AbsolutePath("opt", "deno", "deno");
 		var server = StartServer(prepare: server => server.Tools.InstallAt(path, _ => new ProcessResult(0, Deno, "")));
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		await server.CheckedStatus();
 
 		using var _ = await Put(owner, $$$"""{"ytDlp":{"source":"managed","updates":true,"denoPath":{{{JsonSerializer.Serialize(path)}}}}}""");
@@ -167,7 +167,7 @@ public sealed class ToolTests : BotTest
 	[InlineData("""{"ytDlp":{"updates":false}}""")]
 	public async Task SettingsThatCannotWorkAreRefused(string change)
 	{
-		using var owner = await PairOwner(StartServer());
+		using var owner = StartServer().CreateSignedInClient();
 
 		using var response = await Put(owner, change);
 
@@ -179,7 +179,7 @@ public sealed class ToolTests : BotTest
 	[Fact]
 	public async Task PathThatIsTooLongIsRefused()
 	{
-		using var owner = await PairOwner(StartServer());
+		using var owner = StartServer().CreateSignedInClient();
 
 		using var response = await Put(owner, JsonSerializer.Serialize(new
 		{
@@ -202,11 +202,11 @@ public sealed class ToolTests : BotTest
 				? AnswersWithItsVersion(request)
 				: new ProcessResult(1, "", tooOld));
 		});
-		var (owner, token) = await PairOwnerWithToken(server);
+		var owner = server.CreateSignedInClient();
 		var bot = await BotClient.Create(server, owner, Settings);
 		await Until(server, status => status.Tools.YtDlp == new ToolStatus(ToolState.Found, "2026.10.26"));
 		server.Tools.GitHub.Release(Version, Program);
-		await using var events = await EventClient.Connect(server, token);
+		await using var events = await EventClient.Connect(server);
 
 		using var _ = await bot.Enqueue(Zoo);
 
@@ -222,11 +222,11 @@ public sealed class ToolTests : BotTest
 		var tooOld = Recorded("too-old.stderr.txt");
 		var server = StartServer(realMedia: true, prepare: server => server.Tools.Install("yt-dlp", request =>
 			request.Arguments.Contains("--version") ? new ProcessResult(0, "2026.10.26\n", "") : new ProcessResult(1, "", tooOld)));
-		var (owner, token) = await PairOwnerWithToken(server);
+		var owner = server.CreateSignedInClient();
 		using (await Put(owner, """{"ytDlp":{"source":"system","updates":false}}""")) { }
 		await Until(server, status => status.Tools.YtDlp.State == ToolState.Found);
 		var bot = await BotClient.Create(server, owner, Settings);
-		await using var events = await EventClient.Connect(server, token);
+		await using var events = await EventClient.Connect(server);
 
 		using var _ = await bot.Enqueue(Zoo);
 
@@ -240,7 +240,7 @@ public sealed class ToolTests : BotTest
 	public async Task OwnerHasTheToolsCheckedAgainAfterInstallingOne()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		await server.CheckedStatus();
 		server.Tools.Install("ffmpeg", Ffmpeg);
 
@@ -250,21 +250,6 @@ public sealed class ToolTests : BotTest
 		var tools = JsonSerializer.Deserialize<ToolsStatus>(await response.Text(), JsonSerializerOptions.Web);
 		Assert.Equal(new ToolStatus(ToolState.Found, "9.1"), tools!.Ffmpeg);
 		Assert.Equal(new ToolStatus(ToolState.Found, "9.1"), (await server.Status()).Tools.Ffmpeg);
-	}
-
-	[Fact]
-	public async Task OperatorMayNotHaveTheToolsCheckedAgain()
-	{
-		var server = StartServer();
-		using var owner = await PairOwner(server);
-		using var operatorClient = await PairOperator(server);
-		await server.CheckedStatus();
-		server.Tools.Install("ffmpeg", Ffmpeg);
-
-		using var response = await operatorClient.PostAsync("/api/v1/server/tool-checks", null, TestContext.Current.CancellationToken);
-
-		Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-		Assert.Equal(ToolState.Missing, (await server.Status()).Tools.Ffmpeg.State);
 	}
 
 	/// <summary>The fake copy prints the version that its file names, as the real program would.</summary>

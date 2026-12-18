@@ -1,8 +1,6 @@
-using System.Security.Claims;
-
 namespace Fossegrim.Server.Logging;
 
-/// <summary>Logs every request with its answer at Debug. Not the query: it is the place where clients put tokens they cannot send in a header.</summary>
+/// <summary>Logs every request with its answer at Debug. Not the query, which may say what someone searched for.</summary>
 internal static partial class RequestLogging
 {
 	public static void UseRequestLogging(this WebApplication app)
@@ -17,12 +15,11 @@ internal static partial class RequestLogging
 			finally
 			{
 				if (logger.IsEnabled(LogLevel.Debug))
-					LogRequest(logger, context.Request.Method, context.Request.Path, context.Response.StatusCode,
-						context.User.FindFirstValue(ClaimTypes.Name) ?? "no device");
+					LogRequest(logger, context.Request.Method, context.Request.Path, context.Response.StatusCode);
 			}
 		});
 	}
 
-	[LoggerMessage(LogLevel.Debug, "{Method} {Path} by {Device}: {Status}")]
-	private static partial void LogRequest(ILogger logger, string method, PathString path, int status, string device);
+	[LoggerMessage(LogLevel.Debug, "{Method} {Path}: {Status}")]
+	private static partial void LogRequest(ILogger logger, string method, PathString path, int status);
 }

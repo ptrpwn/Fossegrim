@@ -98,6 +98,32 @@ internal sealed class TeamSpeakSession
 	/// <exception cref="VoiceConnectionException">The server did not take the description.</exception>
 	public Task SetDescriptionAsync(string text) => Do(() => client.ChangeDescription(text));
 
+	/// <exception cref="VoiceConnectionException">The user is gone, or the server does not let the bot into the channel.</exception>
+	public async Task JoinUserAsync(string clientId)
+	{
+		var channel = await scheduler.InvokeAsync(() => Task.FromResult(
+			ushort.TryParse(clientId, out var id) && client.Book.Clients.TryGetValue(new ClientId(id), out var user)
+				? user.Channel
+				: (ChannelId?)null));
+		await MoveTo(channel ?? throw new VoiceConnectionException("The user is not on the server any more."), null);
+	}
+
+	/// <param name="channel">As in the settings of a bot; <c>null</c> for the default channel.</param>
+	/// <exception cref="VoiceConnectionException">There is no such channel, or the server does not let the bot in.</exception>
+	public async Task JoinChannelAsync(string? channel, string? password)
+	{
+		var wanted = await scheduler.InvokeAsync(() => Task.FromResult(channel is null
+			? client.Book.Channels.Values.FirstOrDefault(found => found.IsDefault == true)?.Id
+			: ChannelPath.Find(Channels(), channel) is { } id ? new ChannelId(id) : (ChannelId?)null));
+		await MoveTo(wanted ?? throw new VoiceConnectionException("The channel does not exist."), password);
+	}
+
+	private Task MoveTo(ChannelId channel, string? password) => Do(async () =>
+		client.Book.OwnChannel?.Id == channel ? R.Ok : await client.ClientMove(client.ClientId, channel, password));
+
+	private List<ChannelPath.Channel> Channels() =>
+		[.. client.Book.Channels.Values.Select(found => new ChannelPath.Channel(found.Id.Value, found.Parent.Value, found.Name))];
+
 	/// <summary>The groups for users, in the order the server sorts them; not those for templates and server queries.</summary>
 	public Task<IReadOnlyList<ServerGroup>> ServerGroupsAsync() => scheduler.InvokeAsync(() =>
 		// The book keeps the ID as key only.
@@ -174,9 +200,7 @@ internal sealed class TeamSpeakSession
 	/// </summary>
 	private async Task<string?> JoinAsync(string? channel, string? channelPassword, string? returnTo)
 	{
-		var channels = client.Book.Channels.Values
-			.Select(found => new ChannelPath.Channel(found.Id.Value, found.Parent.Value, found.Name))
-			.ToList();
+		var channels = Channels();
 		var current = client.Book.OwnChannel?.Id.Value;
 		if (returnTo is not null && ChannelPath.Find(channels, returnTo) is { } returned && returned == current)
 			return null;

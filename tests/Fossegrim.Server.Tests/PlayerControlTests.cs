@@ -105,7 +105,7 @@ public sealed class PlayerControlTests : PlayerTest
 
 		using var response = await bot.Player("stop");
 
-		Assert.Equal(new NowPlaying(PlayerState.Idle, null, 50, TimeSpan.Zero), await response.Read<NowPlaying>());
+		Assert.Equal(new NowPlaying(PlayerState.Idle, null, 50, TimeSpan.Zero, Contracts.RepeatMode.Off), await response.Read<NowPlaying>());
 		Assert.True(source.IsDisposed);
 		Assert.Null(connection.FakeAudio.Current);
 		Assert.Equal("", await connection.NextDescription());
@@ -113,7 +113,7 @@ public sealed class PlayerControlTests : PlayerTest
 	}
 
 	[Fact]
-	public async Task AfterAStopNothingPlaysUntilSomeonePressesPlay()
+	public async Task AfterAStopNothingPlaysUntilPlayStartsTheSameTrackAgain()
 	{
 		var (server, bot) = await StartWithBot();
 		var audio = server.Voice.Connection.FakeAudio;
@@ -130,7 +130,9 @@ public sealed class PlayerControlTests : PlayerTest
 		Assert.Equal(PlayerState.Starting, (await response.Read<NowPlaying>()).State);
 		await audio.NextPlayed();
 		audio.Start();
-		Assert.Equal("Never Gonna Give You Up", (await bot.Plays(PlayerState.Playing)).Player.Current?.Title);
+		var state = await bot.Plays(PlayerState.Playing);
+		Assert.Equal("Me at the zoo", state.Player.Current?.Title);
+		Assert.Equal(["Never Gonna Give You Up"], state.Queue.Select(item => item.Title));
 	}
 
 	[Fact]
@@ -227,11 +229,10 @@ public sealed class PlayerControlTests : PlayerTest
 	[Fact]
 	public async Task PositionIsSentAtMostAboutOncePerSecond()
 	{
-		var (server, bot, token) = await StartWithEvents();
+		var (server, bot) = await StartWithBot();
 		var audio = server.Voice.Connection.FakeAudio;
 		var item = await Playing(server, bot);
-		await using var events = await EventClient.Connect(server, token);
-		await events.Join(bot.Id);
+		await using var events = await EventClient.Connect(server);
 
 		audio.Progress(TimeSpan.FromSeconds(1));
 		var first = await events.NextOf<PlayerPositionChanged>();

@@ -25,7 +25,7 @@ public sealed class SearchAndPlaylistTests : BotTest
 		Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
 		var itemId = (await response.Read<EnqueueResponse>()).ItemId;
 		var state = await bot.Has(state => state.Queue is [{ State: QueueItemState.Ready }], "with the result resolved");
-		Assert.Equal([new QueueItem(itemId, "me at the zoo", "Me at the zoo", ZooLength, "Test PC", QueueItemState.Ready)], state.Queue);
+		Assert.Equal([new QueueItem(itemId, "me at the zoo", "Me at the zoo", ZooLength, "Web", QueueItemState.Ready)], state.Queue);
 		Assert.Equal([("me at the zoo", 1)], server.Media.Resolutions);
 	}
 
@@ -36,9 +36,9 @@ public sealed class SearchAndPlaylistTests : BotTest
 		server.Media.AddSearch("me at the zoo", Zoo, "Me at the zoo", ZooLength);
 		var connection = server.Voice.Connection;
 
-		connection.Say("!play   me at the zoo ");
+		connection.Say("!add   me at the zoo ");
 
-		Assert.Equal(new SentChat(ChatTarget.Channel.Instance, "Added: Me at the zoo (0:\u206019), position 1"), await connection.NextChat());
+		Assert.Equal(new SentChat(ChatTarget.Channel.Instance, "Added: Me at the zoo (0:\u206019), number 1 in the playlist"), await connection.NextChat());
 		Assert.Equal("Me at the zoo", Assert.Single(await bot.Queue()).Title);
 	}
 
@@ -80,7 +80,7 @@ public sealed class SearchAndPlaylistTests : BotTest
 
 		var itemId = (await response.Read<EnqueueResponse>()).ItemId;
 		var state = await bot.Has(state => state.Queue.Count == 3, "with the tracks of the playlist");
-		Assert.Equal(tracks.Select(track => (track.Link, track.Title, QueueItemState.Ready, "Test PC")),
+		Assert.Equal(tracks.Select(track => (track.Link, track.Title, QueueItemState.Ready, "Web")),
 			state.Queue.Select(item => (item.Link, item.Title!, item.State, item.RequestedBy)));
 		Assert.Equal(itemId, state.Queue[0].Id);
 		Assert.Equal(3, state.Queue.Select(item => item.Id).Distinct().Count());
@@ -115,7 +115,7 @@ public sealed class SearchAndPlaylistTests : BotTest
 	public async Task PlaylistAddsNoMoreThanTheLimitOfTheOwner()
 	{
 		var server = StartServer();
-		using var owner = await PairOwner(server);
+		using var owner = server.CreateSignedInClient();
 		var bot = await BotClient.Create(server, owner, Settings);
 		var tracks = AddAlbum(server, 3);
 		using var changed = await owner.Put("/api/v1/server/settings", new { playlists = new { limit = 2 } });
