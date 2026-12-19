@@ -46,6 +46,7 @@ internal sealed class YoutubeDl(IProcessRunner runner, MediaTools tools)
 
 	private async Task<JsonYtdlDump> Run(string[] arguments, ProcessLimits limits, CancellationToken cancellationToken)
 	{
+		await tools.UntilKnown(cancellationToken);
 		var result = await runner.RunAsync(new ProcessRequest(tools.YtDlp, [.. tools.YtDlpOptions, .. arguments]), limits, cancellationToken);
 		if (result.ExitCode != 0)
 			throw Failure(result.Error);

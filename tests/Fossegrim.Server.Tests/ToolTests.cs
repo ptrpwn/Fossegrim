@@ -33,6 +33,38 @@ public sealed class ToolTests : BotTest
 		Assert.Equal(new ToolsStatus(missing, missing, missing), status.Tools);
 	}
 
+	/// <summary>
+	/// After a restart the bots are often back before the server has found yt-dlp. They would skip their whole playlist.
+	/// </summary>
+	[Fact]
+	public async Task TracksWaitUntilTheToolsAreFound()
+	{
+		using var checking = new ManualResetEventSlim();
+		var server = StartServer(realMedia: true, prepare: server =>
+		{
+			Directory.CreateDirectory(Path.GetDirectoryName(ManagedFile)!);
+			File.WriteAllBytes(ManagedFile, Program);
+			server.Tools.Install("ffmpeg", _ =>
+			{
+				checking.Wait(TimeSpan.FromSeconds(30));
+				return new ProcessResult(0, Ffmpeg, "");
+			});
+			server.Tools.InstallAt(ManagedFile, request => request.Arguments.Contains("--version")
+				? AnswersWithItsVersion(request)
+				: new ProcessResult(0, $$"""{"title":"Me at the zoo","duration":19,"webpage_url":"{{Zoo}}","url":"https://example.org/audio"}""", ""));
+		});
+		var bot = await BotClient.Create(server, server.CreateSignedInClient(), Settings);
+
+		using var added = await bot.Enqueue(Zoo);
+		Assert.Equal(HttpStatusCode.Accepted, added.StatusCode);
+		await Task.Delay(300, TestContext.Current.CancellationToken);
+		Assert.Equal(QueueItemState.Resolving, Assert.Single((await bot.State()).Queue).State);
+		checking.Set();
+
+		await bot.Has(state => state.Queue is [{ State: QueueItemState.Ready, Title: "Me at the zoo" }], "found");
+		Assert.DoesNotContain(server.Tools.Runs, run => run.FileName == "yt-dlp");
+	}
+
 	[Fact]
 	public async Task StatusShowsTheToolsWithoutTheirPaths()
 	{

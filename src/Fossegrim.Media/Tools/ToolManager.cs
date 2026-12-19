@@ -51,6 +51,7 @@ public sealed partial class ToolManager : IMediaToolSwitch, IAsyncDisposable
 		this.logger = logger;
 		tools.YtDlpTooOld += OnYtDlpTooOld;
 		tools.YtDlpWorked += OnYtDlpWorked;
+		tools.ExpectCheck();
 	}
 
 	public ToolsStatus Status
@@ -96,13 +97,16 @@ public sealed partial class ToolManager : IMediaToolSwitch, IAsyncDisposable
 			var deno = Usable(await FindAsync(current.DenoPath, "deno", ["--version"], DenoVersion(), cancellationToken));
 			var ytDlp = current.YtDlp == YtDlpSource.System
 				? await FindAsync(current.YtDlpPath, "yt-dlp", ["--ignore-config", "--version"], YtDlpVersion(), cancellationToken)
-				: await ManagedAsync(current.YtDlpUpdates, cancellationToken);
-			tools.Use(ytDlp.Path ?? managed.File ?? "yt-dlp", ffmpeg.Path ?? "ffmpeg",
-				deno.Status.State == ToolState.Found ? deno.Path : null);
+				: await ManagedAsync(current.YtDlpUpdates, Use, cancellationToken);
+			Use(ytDlp);
 			Report(ytDlp.Status, ffmpeg.Status, deno.Status);
+
+			void Use(Found found) => tools.Use(found.Path ?? managed.File ?? "yt-dlp", ffmpeg.Path ?? "ffmpeg",
+				deno.Status.State == ToolState.Found ? deno.Path : null);
 		}
 		finally
 		{
+			tools.EndCheck();
 			checking.Release();
 		}
 	}
@@ -218,7 +222,8 @@ public sealed partial class ToolManager : IMediaToolSwitch, IAsyncDisposable
 		LogIfChanged("Deno", before.Deno, after.Deno);
 	}
 
-	private async Task<Found> ManagedAsync(bool updates, CancellationToken cancellationToken)
+	/// <param name="use">Takes the copy that is there, so that nothing waits for GitHub and a download.</param>
+	private async Task<Found> ManagedAsync(bool updates, Action<Found> use, CancellationToken cancellationToken)
 	{
 		if (managed is not { File: { } file, Asset: { } asset })
 		{
@@ -230,6 +235,8 @@ public sealed partial class ToolManager : IMediaToolSwitch, IAsyncDisposable
 			: new Found(null, ToolStatus.Missing);
 		if (!updates)
 			return installed;
+		if (installed.Path is not null)
+			use(installed);
 		try
 		{
 			if (await UpdateAsync(file, asset, installed.Status.Version, cancellationToken))

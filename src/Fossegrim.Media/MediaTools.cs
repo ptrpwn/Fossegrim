@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Fossegrim.Media;
 
 /// <summary>
@@ -8,9 +10,12 @@ public sealed class MediaTools
 {
 	private volatile Paths current;
 
+	// Completed once the paths are what the first check found. Without checks they count from the start.
+	private volatile TaskCompletionSource known = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
 	/// <param name="Deno">The JavaScript runtime for yt-dlp; <c>null</c> when there is none that works.</param>
 	public MediaTools(string YtDlp = "yt-dlp", string Ffmpeg = "ffmpeg", string? Deno = null) =>
-		current = new Paths(YtDlp, Ffmpeg, Deno);
+		Use(YtDlp, Ffmpeg, Deno);
 
 	public string YtDlp => current.YtDlp;
 
@@ -27,7 +32,24 @@ public sealed class MediaTools
 	/// <summary>What every call of yt-dlp starts with: the JavaScript runtime it shall use, if there is one.</summary>
 	internal IReadOnlyList<string> YtDlpOptions => current.Deno is { } deno ? ["--js-runtimes", $"deno:{deno}"] : [];
 
-	internal void Use(string ytDlp, string ffmpeg, string? deno) => current = new Paths(ytDlp, ffmpeg, deno);
+	/// <summary>
+	/// Waits for the first check after the start. The bots are often back on their servers before it is done, and without
+	/// the right paths they would skip one track after the other.
+	/// </summary>
+	internal Task UntilKnown(CancellationToken cancellationToken) => known.Task.WaitAsync(cancellationToken);
+
+	/// <summary>A check will follow that finds the paths.</summary>
+	internal void ExpectCheck() => known = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	/// <summary>The check has ended, whether it found everything or not.</summary>
+	internal void EndCheck() => known.TrySetResult();
+
+	[MemberNotNull(nameof(current))]
+	internal void Use(string ytDlp, string ffmpeg, string? deno)
+	{
+		current = new Paths(ytDlp, ffmpeg, deno);
+		known.TrySetResult();
+	}
 
 	internal void ReportYtDlpTooOld() => YtDlpTooOld?.Invoke();
 

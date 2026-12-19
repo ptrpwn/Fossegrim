@@ -47,6 +47,33 @@ public sealed class ToolManagerTests : IAsyncDisposable
 	}
 
 	[Fact]
+	public async Task YtDlpIsRunOnlyOnceItIsFound()
+	{
+		gitHub.Release(Version, Program);
+		var searching = new YoutubeSource(runner, tools).ResolveAsync("me at the zoo", 1, TestContext.Current.CancellationToken);
+		Assert.Empty(runner.Runs);
+
+		await Check();
+
+		// This one answers with its version whatever it is asked.
+		await Assert.ThrowsAsync<Core.Media.MediaException>(() => searching);
+		Assert.Equal(ManagedFile, runner.Runs[^1].Request.FileName);
+		Assert.Contains("ytsearch1:me at the zoo", runner.Runs[^1].Request.Arguments);
+	}
+
+	/// <summary>It then fails with a reason, instead of waiting for ever.</summary>
+	[Fact]
+	public async Task NothingWaitsAnyLongerOnceTheCheckFoundNothing()
+	{
+		var searching = new YoutubeSource(runner, tools).ResolveAsync("me at the zoo", 1, TestContext.Current.CancellationToken);
+
+		await Check();
+
+		var failure = await Assert.ThrowsAsync<Core.Media.MediaException>(() => searching);
+		Assert.Contains("could not be started", failure.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public async Task OfficialReleaseIsDownloadedIntoTheToolDirectory()
 	{
 		gitHub.Release(Version, Program);
