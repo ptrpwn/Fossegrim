@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Fossegrim.Contracts;
 using Fossegrim.Core.Settings;
 using ServerSettings = Fossegrim.Core.Settings.ServerSettings;
@@ -15,20 +16,20 @@ internal static partial class ServerSettingsEndpoint
 
 	/// <summary>Has the tools checked now; answers with them as <c>GET /api/v1/status</c> shows them after the check.</summary>
 	private static async Task<IResult> CheckTools(
-		ServerSettingsService service, Media.Tools.ToolManager tools, CancellationToken cancellationToken) =>
-		(await service.CheckTools(WebUser.Requester, cancellationToken)).ToHttp(_ => TypedResults.Ok(tools.Status.ToContract()));
+		ServerSettingsService service, ClaimsPrincipal user, Media.Tools.ToolManager tools, CancellationToken cancellationToken) =>
+		(await service.CheckTools(user.Requester, cancellationToken)).ToHttp(_ => TypedResults.Ok(tools.Status.ToContract()));
 
-	private static IResult Read(ServerSettingsService service) =>
-		service.Read(WebUser.Requester).ToHttp(settings => Answer(settings));
+	private static IResult Read(ServerSettingsService service, ClaimsPrincipal user) =>
+		service.Read(user.Requester).ToHttp(settings => Answer(settings));
 
 	private static IResult Change(
-		ServerSettingsRequest request, ServerSettingsService service,
+		ServerSettingsRequest request, ServerSettingsService service, ClaimsPrincipal user,
 		ILoggerFactory loggers)
 	{
 		var change = new ServerSettingsChange(
 			request.Logging?.Level.ToCore(), request.Playlists?.Limit, request.YtDlp?.ToCore(),
 			request.NowPlayingMessage?.Enabled, request.Language?.Code.ToCore());
-		return service.Change(change, WebUser.Requester).ToHttp(changed =>
+		return service.Change(change, user.Requester).ToHttp(changed =>
 		{
 			LogChanged(loggers.CreateLogger(typeof(ServerSettingsEndpoint).FullName!),
 				changed.LogLevel, changed.PlaylistLimit, changed.Tools,

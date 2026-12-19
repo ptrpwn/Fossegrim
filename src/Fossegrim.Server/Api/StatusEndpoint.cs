@@ -3,6 +3,7 @@ using Fossegrim.Core.Bots;
 using Fossegrim.Core.Logins;
 using Fossegrim.Media.Tools;
 using Microsoft.Data.Sqlite;
+using AccountRole = Fossegrim.Core.Logins.AccountRole;
 
 namespace Fossegrim.Server.Api;
 
@@ -18,7 +19,7 @@ internal static class StatusEndpoint
 	{
 		try
 		{
-			return new StatusResponse(Health.Healthy, logins.HasPassword);
+			return new StatusResponse(Health.Healthy, logins.HasPassword(AccountRole.Admin));
 		}
 		catch (SqliteException)
 		{

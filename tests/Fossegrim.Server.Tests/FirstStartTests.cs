@@ -96,6 +96,35 @@ public sealed partial class FirstStartTests : ServerTest
 		Assert.Empty(state.Played);
 	}
 
+	/// <summary>Before there was an operator. The admin keeps name and password, and stays signed in.</summary>
+	[Fact]
+	public async Task AccountOfVersion1IsThatOfTheAdmin()
+	{
+		const string password = "correct horse battery";
+		var server = StartServer();
+		server.SetPassword(password);
+		var passwordHash = (string)Sql("SELECT password_hash FROM accounts")!;
+		using var client = server.CreateSignedInClient();
+		var loginHash = (string)Sql("SELECT token_hash FROM logins")!;
+		await server.DisposeAsync();
+		File.Delete(DatabaseFile);
+		Sql((await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Recorded/1.0.0.sql"), TestContext.Current.CancellationToken))
+			.Replace("{password}", passwordHash, StringComparison.Ordinal)
+			.Replace("{login}", loginHash, StringComparison.Ordinal)
+			.Replace("{now}", $"{Clock.GetUtcNow().ToUnixTimeMilliseconds()}", StringComparison.Ordinal));
+		Assert.Equal(15, SchemaVersion);
+
+		var updated = StartServer();
+
+		using var stillSignedIn = updated.CreatePageClient();
+		stillSignedIn.DefaultRequestHeaders.Add("Cookie", client.DefaultRequestHeaders.GetValues("Cookie"));
+		Assert.Equal(new Contracts.AccountResponse("Bragi", Contracts.AccountRole.Admin),
+			await stillSignedIn.Get<Contracts.AccountResponse>("/api/v1/account"));
+		using var signIn = await InMemoryServer.SignIn(updated.CreatePageClient(), password, "Bragi");
+		Assert.Equal(System.Net.HttpStatusCode.NoContent, signIn.StatusCode);
+		Assert.False((await stillSignedIn.Get<Contracts.OperatorResponse>("/api/v1/operator")).PasswordSet);
+	}
+
 	[Fact]
 	public async Task OnlyHashesOfPasswordAndLoginAreStored()
 	{

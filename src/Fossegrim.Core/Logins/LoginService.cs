@@ -5,13 +5,15 @@ using System.Text;
 namespace Fossegrim.Core.Logins;
 
 /// <summary>
-/// Use cases: sign in to the web interface with the name and the password of its one account, and change them. Whoever is
-/// signed in may do everything.
+/// Use cases: sign in to the web interface with the name and the password of an account, and change them. The admin may do
+/// everything; the operator may control the music, once the admin has given the account a password.
 /// </summary>
 public sealed class LoginService(ILoginStore store, TimeProvider time)
 {
-	/// <summary>The name until someone changes it.</summary>
+	/// <summary>The name of the admin until someone changes it.</summary>
 	public const string FirstName = "admin";
+
+	public const string OperatorName = "operator";
 
 	public const int MaxNameLength = 64;
 	public const int MinPasswordLength = 8;
@@ -33,9 +35,9 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 	// setting the system clock does not change the pause.
 	private readonly Queue<(string Address, long At)> failures = new();
 
-	public bool HasPassword => store.LoadAccount() is not null;
+	public bool HasPassword(AccountRole role) => store.LoadAccount(role) is not null;
 
-	public string Name => store.LoadAccount()?.Name ?? FirstName;
+	public string NameOf(AccountRole role) => store.LoadAccount(role)?.Name ?? (role == AccountRole.Admin ? FirstName : OperatorName);
 
 	/// <summary>One password is looked at after the other, which also keeps guessing from using up the processor.</summary>
 	/// <param name="address">Where the request comes from; only used to tell who guesses.</param>
@@ -43,72 +45,84 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 	{
 		lock (gate)
 		{
-			if (store.LoadAccount() is not { } account)
+			if (store.LoadAccount(AccountRole.Admin) is not { } admin)
 				return new SignInResult.NoPassword();
+			// The password of an unknown name is compared with that of the admin, see Check.
+			var account = store.LoadAccount(AccountRole.Operator) is { } other && !IsNameOf(admin, name) && IsNameOf(other, name) ? other : admin;
 			if (Check(account, name, password, address) is { } failed)
 				return failed;
 			var now = time.GetUtcNow();
 			var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
 			store.RemoveUnusedSince(now - Lifetime);
-			store.Add(HashOf(token), now);
+			store.Add(HashOf(token), account.Role, now);
 			return new SignInResult.SignedIn(token);
 		}
 	}
 
-	/// <summary>Whether the token stands for a login that has not ended.</summary>
-	public bool IsSignedIn(string token)
+	/// <summary>The account whose login the token stands for; <c>null</c> when there is none, or it has ended.</summary>
+	public AccountRole? SignedInAs(string token)
 	{
 		var hash = HashOf(token);
 		var now = time.GetUtcNow();
-		if (store.LastUse(hash) is not { } lastUse || now - lastUse >= Lifetime)
-			return false;
+		if (store.Find(hash) is not var (role, lastUse) || now - lastUse >= Lifetime)
+			return null;
 		if (now - lastUse >= UseStep)
 			store.SaveUse(hash, now);
-		return true;
+		return role;
 	}
 
 	public void SignOut(string token) => store.Remove(HashOf(token));
 
-	/// <summary>Changes the account for someone who knows its password. All logins end; the answer is a new one.</summary>
+	/// <summary>Changes the account of the admin for someone who knows its password. All its logins end; the answer is a new one.</summary>
 	/// <param name="name">The new name; <c>null</c> to keep the old one.</param>
 	/// <param name="password">The new password; <c>null</c> to keep the old one.</param>
 	public SignInResult ChangeAccount(string current, string? name, string? password, string address)
 	{
 		lock (gate)
 		{
-			if (store.LoadAccount() is not { } account)
+			if (store.LoadAccount(AccountRole.Admin) is not { } account)
 				return new SignInResult.NoPassword();
 			if (Check(account, account.Name, current, address) is { } failed)
 				return failed;
 			name = name is null ? account.Name : name.Trim();
 			if (name.Length is 0 or > MaxNameLength || name.Any(char.IsControl))
 				return new SignInResult.InvalidName();
+			if (IsSameName(name, OperatorName))
+				return new SignInResult.NameTaken();
 			if (password is not null && !IsAllowed(password))
 				return new SignInResult.InvalidPassword();
-			store.Save(new Account(name, password is null ? account.PasswordHash : PasswordHash.Of(password)));
+			store.Save(new Account(AccountRole.Admin, name, password is null ? account.PasswordHash : PasswordHash.Of(password)));
 			return SignIn(name, password ?? current, address);
 		}
 	}
 
-	/// <summary>Sets the password without asking for the old one, for whoever may open the data of the server. All logins end.</summary>
+	/// <summary>
+	/// Sets a password without asking for the old one: that of the operator for the admin, and any for whoever may open the
+	/// data of the server. All logins of the account end.
+	/// </summary>
 	/// <returns>Whether the password has an allowed length; otherwise nothing changes.</returns>
-	public bool SetPassword(string password)
+	public bool SetPassword(AccountRole role, string password)
 	{
 		if (!IsAllowed(password))
 			return false;
-		store.Save(new Account(Name, PasswordHash.Of(password)));
+		store.Save(new Account(role, NameOf(role), PasswordHash.Of(password)));
 		return true;
 	}
 
 	/// <summary>Sets a random password that is easy to type, and returns it.</summary>
-	public string SetRandomPassword()
+	public string SetRandomPassword(AccountRole role)
 	{
 		// No characters that look alike. Four groups of four from 31 characters are 79 bits.
 		var characters = RandomNumberGenerator.GetString("abcdefghjkmnpqrstuvwxyz23456789", 16);
 		var password = string.Join('-', characters.Chunk(4).Select(group => new string(group)));
-		SetPassword(password);
+		SetPassword(role, password);
 		return password;
 	}
+
+	private static bool IsNameOf(Account account, string name) => IsSameName(name.Trim(), account.Name);
+
+	// As a phone may write it.
+	private static bool IsSameName(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
 
 	private static bool IsAllowed(string password) => password.Length is >= MinPasswordLength and <= MaxPasswordLength;
 
@@ -119,7 +133,7 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 			return new SignInResult.Paused(pause);
 		// The password is looked at in any case: a quick answer would tell that the name is wrong.
 		var isPassword = password.Length <= MaxPasswordLength && PasswordHash.Matches(password, account.PasswordHash);
-		if (isPassword && string.Equals(name.Trim(), account.Name, StringComparison.OrdinalIgnoreCase))
+		if (isPassword && IsNameOf(account, name))
 			return null;
 		failures.Enqueue((address, time.GetTimestamp()));
 		return new SignInResult.Wrong();
@@ -158,6 +172,9 @@ public abstract record SignInResult
 
 	/// <summary>The new name is empty, too long or has characters that cannot be typed. Nothing was changed.</summary>
 	public sealed record InvalidName : SignInResult;
+
+	/// <summary>The new name is that of the other account. Nothing was changed.</summary>
+	public sealed record NameTaken : SignInResult;
 
 	/// <summary>The new password is too short or too long. Nothing was changed.</summary>
 	public sealed record InvalidPassword : SignInResult;

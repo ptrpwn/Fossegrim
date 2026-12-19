@@ -71,15 +71,29 @@ export function setupView(added) {
 export function settingsView(bot, status, { added, statusChanged, signedOut }) {
 	const view = h("div", { class: "settings" }, h("p", { class: "none" }, "Loading…"));
 	attempt(async () => {
-		const [own, roles, general] = await Promise.all([
-			get(`/bots/${bot.id}/settings`), get(`/bots/${bot.id}/roles`), get("/server/settings"),
+		const [own, roles, general, account, operator] = await Promise.all([
+			get(`/bots/${bot.id}/settings`), get(`/bots/${bot.id}/roles`), get("/server/settings"), get("/account"), get("/operator"),
 		]);
 		view.replaceChildren(
 			botSection(bot, own, added), chatSection(bot, roles), generalSection(general),
-			toolsSection(general.ytDlp, status, statusChanged), accountSection(signedOut), aboutSection(status));
+			toolsSection(general.ytDlp, status, statusChanged), accountSection(account, signedOut), operatorSection(operator), aboutSection(status));
 	});
 	return view;
 }
+
+/** What an operator sees in place of the settings. */
+export function operatorView(status, signedOut) {
+	return h("div", { class: "settings" },
+		h("section", {},
+			h("h2", {}, "Signed in as operator"),
+			form({}, async () => { await post("/logout"); signedOut(); },
+				h("p", {}, "You control the music. Only the admin can connect the bot and change its settings."),
+				h("button", {}, "Sign out"))),
+		aboutSection(status));
+}
+
+const signOutButton = signedOut =>
+	h("button", { type: "button", onclick: () => attempt(async () => { await post("/logout"); signedOut(); }) }, "Sign out");
 
 function botSection(bot, own, added) {
 	const path = `/bots/${bot.id}`;
@@ -214,9 +228,10 @@ function toolsSection(ytDlp, status, statusChanged) {
 		h("button", { class: "primary" }, "Save and check again")));
 }
 
-function accountSection(signedOut) {
-	const name = h("input", { name: "name", autocomplete: "username", autocapitalize: "none", spellcheck: "false", maxlength: 64, required: true });
-	get("/account").then(account => { name.value = account.name; }, () => {});
+function accountSection(account, signedOut) {
+	const name = h("input", {
+		name: "name", autocomplete: "username", autocapitalize: "none", spellcheck: "false", maxlength: 64, required: true, value: account.name,
+	});
 	return h("section", {},
 		h("h2", {}, "Signing in to this page"),
 		form({}, async fields => {
@@ -224,13 +239,30 @@ function accountSection(signedOut) {
 				currentPassword: fields.current.value, name: fields.name.value, password: fields.password.value || null,
 			});
 			fields.current.value = fields.password.value = "";
-			say("Saved. All other browsers have to sign in again.");
+			say("Saved. All other browsers with your account have to sign in again.");
 		},
 		field("Name", name),
 		field("New password", h("input", { name: "password", type: "password", autocomplete: "new-password", minlength: 8 }), "At least 8 characters. Empty keeps the old one."),
 		field("Password now", h("input", { name: "current", type: "password", autocomplete: "current-password", required: true })),
-		h("div", { class: "actions" }, h("button", { class: "primary" }, "Save"),
-			h("button", { type: "button", onclick: () => attempt(async () => { await post("/logout"); signedOut(); }) }, "Sign out"))));
+		h("div", { class: "actions" }, h("button", { class: "primary" }, "Save"), signOutButton(signedOut))));
+}
+
+/** The account for others. Its password is shown while it is typed, to pass it on, and so that no browser keeps it as that of the admin. */
+function operatorSection(operator) {
+	return h("section", {},
+		h("h2", {}, "Operator account"),
+		form({}, async (fields, target) => {
+			const changed = await put("/operator", { password: fields.password.value });
+			target.closest("section").replaceWith(operatorSection(changed));
+			say(`Saved. Whoever was signed in as ${changed.name} has to sign in again.`);
+		},
+		h("p", {}, "For others who may control the music on this page, but not see or change any settings. ",
+			operator.passwordSet ? `They sign in with the name ${operator.name} and its password.`
+				: `It has no password yet, so nobody can use it. Once it has one, they sign in with the name ${operator.name}.`),
+		field(operator.passwordSet ? "New password for the operator" : "Password for the operator",
+			h("input", { name: "password", type: "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false", minlength: 8, maxlength: 256, required: true }),
+			"At least 8 characters. Write it down to pass it on: it cannot be shown again."),
+		h("button", { class: "primary" }, operator.passwordSet ? "Change password" : "Set password")));
 }
 
 function aboutSection(status) {

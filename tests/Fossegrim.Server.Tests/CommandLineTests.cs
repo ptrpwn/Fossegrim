@@ -11,6 +11,7 @@ public sealed class CommandLineTests : ServerTest
 	[InlineData("--data-dri=/tmp/x")]
 	[InlineData("--https=true")]
 	[InlineData("set-password", "secret-password")]
+	[InlineData("--operator")]
 	[InlineData("--urls=http://0.0.0.0:0")]
 	[InlineData("--data-dir")]
 	[InlineData("--data-dir=")]

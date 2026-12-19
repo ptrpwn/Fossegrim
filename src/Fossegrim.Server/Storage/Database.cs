@@ -155,6 +155,24 @@ internal sealed class Database(DataDirectory directory)
 			PRIMARY KEY (bot_id, position)
 		) STRICT;
 		""",
+		// A second account, for an operator. The one there was is that of the admin, and whoever is signed in stays so.
+		"""
+		CREATE TABLE accounts (
+			role TEXT PRIMARY KEY CHECK (role IN ('Admin', 'Operator')),
+			name TEXT NOT NULL,
+			password_hash TEXT NOT NULL
+		) STRICT;
+		INSERT INTO accounts (role, name, password_hash) SELECT 'Admin', name, password_hash FROM web_account;
+		DROP TABLE web_account;
+		CREATE TABLE new_logins (
+			token_hash TEXT PRIMARY KEY,
+			role TEXT NOT NULL,
+			last_use INTEGER NOT NULL
+		) STRICT;
+		INSERT INTO new_logins (token_hash, role, last_use) SELECT token_hash, 'Admin', last_use FROM logins;
+		DROP TABLE logins;
+		ALTER TABLE new_logins RENAME TO logins;
+		""",
 	];
 
 	/// <summary>How many of the scripts the original Fossegrim has as well.</summary>

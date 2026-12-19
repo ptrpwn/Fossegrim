@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Fossegrim.Core.Logins;
 
 namespace Fossegrim.Server.Configuration;
 
@@ -17,12 +18,16 @@ internal enum ServerCommand
 /// </summary>
 internal sealed record CommandLine(ServerCommand Command, string[] ConfigurationArguments)
 {
+	/// <summary>Whose password set-password sets.</summary>
+	public AccountRole Account { get; private init; } = AccountRole.Admin;
+
 	public const string Usage = """
 		Usage:
 		  fossegrim-server [options]                  Start the server
 		  fossegrim-server install-service [options]  Install the server as a systemd service, or update it, and start
 		                                              it. Needs root
-		  fossegrim-server set-password [options]     Set the password of the web interface
+		  fossegrim-server set-password [options]     Set the password of the web interface: that of the admin, or with
+		                                              --operator that of the operator
 
 		Options:
 		  --data-dir <path>       Directory for everything the server keeps. For a service, and for root,
@@ -52,6 +57,7 @@ internal sealed record CommandLine(ServerCommand Command, string[] Configuration
 			_ => ServerCommand.Run,
 		};
 		var configuration = new List<string>();
+		var account = AccountRole.Admin;
 		result = null;
 
 		var remaining = new Queue<string>(command == ServerCommand.Run ? args : args[1..]);
@@ -67,6 +73,10 @@ internal sealed record CommandLine(ServerCommand Command, string[] Configuration
 			if (argument == "--https")
 			{
 				configuration.Add($"--{ServerOptions.HttpsKey}=true");
+			}
+			else if (argument == "--operator" && command == ServerCommand.SetPassword)
+			{
+				account = AccountRole.Operator;
 			}
 			else if (ConfigurationKey(name) is { } key)
 			{
@@ -94,7 +104,7 @@ internal sealed record CommandLine(ServerCommand Command, string[] Configuration
 		if (forService && !configuration.Any(setting => setting.StartsWith($"--{ServerOptions.DataDirectoryKey}=", StringComparison.Ordinal)))
 			configuration.Add($"--{ServerOptions.DataDirectoryKey}={ServerOptions.ServiceDataDirectory}");
 
-		result = new CommandLine(command, [.. configuration]);
+		result = new CommandLine(command, [.. configuration]) { Account = account };
 		error = null;
 		return true;
 	}

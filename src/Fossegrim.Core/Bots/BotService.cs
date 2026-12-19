@@ -6,7 +6,7 @@ namespace Fossegrim.Core.Bots;
 public sealed class BotService(BotManager manager, IVoiceIdentities identities)
 {
 	public Result<IReadOnlyList<BotState>> List(Requester by) =>
-		by.IsAtLeast(RequesterRole.Admin) ? manager.All.Select(bot => bot.State).ToList() : Refusal.Forbidden;
+		by.IsAtLeast(RequesterRole.Operator) ? manager.All.Select(bot => bot.State).ToList() : Refusal.Forbidden;
 
 	/// <summary>Anyone may know it, since it says nothing about any of the bots.</summary>
 	public BotCount Count()
@@ -36,7 +36,7 @@ public sealed class BotService(BotManager manager, IVoiceIdentities identities)
 			await manager.Delete(bot) ? bot.State : Refusal.BotNotFound);
 
 	public Result<BotState> State(Guid id, Requester by) =>
-		Find(id, by, RequesterRole.Admin).Then<BotState>(bot => bot.State);
+		Find(id, by, RequesterRole.Operator).Then<BotState>(bot => bot.State);
 
 	/// <summary>Whether the requester may follow the changes of the bot: whoever may see its state.</summary>
 	public Result<BotState> Watch(Guid id, Requester by) => State(id, by);

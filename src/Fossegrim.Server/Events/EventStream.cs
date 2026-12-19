@@ -18,6 +18,7 @@ internal sealed class EventStream(TimeProvider time, IHostApplicationLifetime li
 	/// <summary>A page that is so many events behind is cut off. It connects again and gets a new snapshot.</summary>
 	private const int MaxWaiting = 1000;
 
+	/// <summary>The open pages, with whether they see the settings of the bots.</summary>
 	private readonly ConcurrentDictionary<Channel<SseItem<string>>, bool> open = new();
 
 	public void Publish(BotEvent change)
@@ -45,7 +46,7 @@ internal sealed class EventStream(TimeProvider time, IHostApplicationLifetime li
 			break;
 		case BotEvent.SettingsChanged(var bot, var version, var configuration):
 			Send(EventNames.Settings,
-				new BotSettingsChanged(bot, version, configuration.ToContract(), configuration.Roles.ToContract()));
+				new BotSettingsChanged(bot, version, configuration.ToContract(), configuration.Roles.ToContract()), onlyWithSettings: true);
 			break;
 		case BotEvent.Deleted(var bot, _):
 			Send(EventNames.Deleted, new BotDeleted(bot));
@@ -59,12 +60,13 @@ internal sealed class EventStream(TimeProvider time, IHostApplicationLifetime li
 
 	/// <param name="snapshot">All bots as they are now. Asked after the page is told of every change, so that none is missed.</param>
 	/// <param name="isSignedIn">Whether the login that opened the page still counts.</param>
-	public async IAsyncEnumerable<SseItem<string>> Follow(Func<IEnumerable<Contracts.BotState>> snapshot, Func<bool> isSignedIn,
+	/// <param name="seesSettings">Whether the page gets the settings of the bots as well, which only the admin may see.</param>
+	public async IAsyncEnumerable<SseItem<string>> Follow(Func<IEnumerable<Contracts.BotState>> snapshot, Func<bool> isSignedIn, bool seesSettings,
 		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.ApplicationStopping);
 		var events = Channel.CreateBounded<SseItem<string>>(MaxWaiting);
-		open[events] = true;
+		open[events] = seesSettings;
 		try
 		{
 			yield return Event(EventNames.Snapshot, snapshot().ToList());
@@ -107,14 +109,14 @@ internal sealed class EventStream(TimeProvider time, IHostApplicationLifetime li
 		}
 	}
 
-	private void Send<T>(string name, T content)
+	private void Send<T>(string name, T content, bool onlyWithSettings = false)
 	{
 		if (open.IsEmpty)
 			return;
 		// Written once for all pages.
 		var item = Event(name, content);
-		foreach (var events in open.Keys)
-			if (!events.Writer.TryWrite(item))
+		foreach (var (events, seesSettings) in open)
+			if ((seesSettings || !onlyWithSettings) && !events.Writer.TryWrite(item))
 				events.Writer.TryComplete();
 	}
 

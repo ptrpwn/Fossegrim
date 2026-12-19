@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Security.Claims;
 using Fossegrim.Contracts;
 using Fossegrim.Core.Logins;
+using AccountRole = Fossegrim.Core.Logins.AccountRole;
 
 namespace Fossegrim.Server.Api;
 
@@ -10,8 +12,11 @@ internal static partial class LoginEndpoints
 	{
 		api.MapPost("/login", SignIn).AllowAnonymous();
 		api.MapPost("/logout", SignOut);
-		api.MapGet("/account", (LoginService logins) => new AccountResponse(logins.Name));
-		api.MapPut("/account", ChangeAccount);
+		api.MapGet("/account", (LoginService logins, ClaimsPrincipal user) =>
+			new AccountResponse(logins.NameOf(user.Account), user.Account.ToContract()));
+		api.MapPut("/account", ChangeAccount).ForAdmin();
+		api.MapGet("/operator", Operator).ForAdmin();
+		api.MapPut("/operator", ChangeOperator).ForAdmin();
 	}
 
 	private static IResult SignIn(LoginRequest request, LoginService logins, HttpContext context, ILoggerFactory loggers) =>
@@ -28,6 +33,23 @@ internal static partial class LoginEndpoints
 	private static IResult ChangeAccount(
 		AccountRequest request, LoginService logins, HttpContext context, ILoggerFactory loggers) =>
 		Answer(logins.ChangeAccount(request.CurrentPassword, request.Name, request.Password, AddressOf(context)), context, loggers);
+
+	private static OperatorResponse Operator(LoginService logins) =>
+		new(logins.NameOf(AccountRole.Operator), logins.HasPassword(AccountRole.Operator));
+
+	private static IResult ChangeOperator(OperatorRequest request, LoginService logins) =>
+		logins.SetPassword(AccountRole.Operator, request.Password) ? TypedResults.Ok(Operator(logins)) : InvalidPassword();
+
+	private static IResult InvalidPassword() =>
+		TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest,
+			detail: $"The password must have {LoginService.MinPasswordLength} to {LoginService.MaxPasswordLength} characters.");
+
+	private static Contracts.AccountRole ToContract(this AccountRole role) => role switch
+	{
+		AccountRole.Admin => Contracts.AccountRole.Admin,
+		AccountRole.Operator => Contracts.AccountRole.Operator,
+		_ => throw new ArgumentOutOfRangeException(nameof(role), role, null),
+	};
 
 	private static IResult Answer(SignInResult result, HttpContext context, ILoggerFactory loggers)
 	{
@@ -51,9 +73,12 @@ internal static partial class LoginEndpoints
 			return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest,
 				detail: $"The name must have 1 to {LoginService.MaxNameLength} characters.");
 
+		case SignInResult.NameTaken:
+			return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
+				detail: $"{LoginService.OperatorName} is the name of the other account. Choose another one.");
+
 		case SignInResult.InvalidPassword:
-			return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest,
-				detail: $"The password must have {LoginService.MinPasswordLength} to {LoginService.MaxPasswordLength} characters.");
+			return InvalidPassword();
 
 		default:
 			LogFailed(loggers.CreateLogger(typeof(LoginEndpoints).FullName!), AddressOf(context));

@@ -61,7 +61,7 @@ internal static partial class ServerProgram
 			case ServerCommand.SetPassword:
 				await using (var app = CreateApp(commandLine.ConfigurationArguments, output, replaceServices))
 				{
-					ActivatorUtilities.CreateInstance<SetPasswordCommand>(app.Services, input).Run();
+					ActivatorUtilities.CreateInstance<SetPasswordCommand>(app.Services, commandLine.Account, input).Run();
 				}
 				return 0;
 

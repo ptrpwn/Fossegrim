@@ -19,6 +19,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using TSLib.Testing;
+using AccountRole = Fossegrim.Core.Logins.AccountRole;
 
 namespace Fossegrim.Server.Tests;
 
@@ -63,25 +64,26 @@ internal sealed class InMemoryServer(string dataDirectory, FakeTimeProvider cloc
 	}
 
 	/// <summary>A client with a login of its own, without the slow way over the password.</summary>
-	public HttpClient CreateSignedInClient()
+	public HttpClient CreateSignedInClient(AccountRole role = AccountRole.Admin)
 	{
 		var client = CreatePageClient();
-		client.DefaultRequestHeaders.Add("Cookie", $"fossegrim_login={NewLogin()}");
+		client.DefaultRequestHeaders.Add("Cookie", $"fossegrim_login={NewLogin(role)}");
 		return client;
 	}
 
 	/// <summary>The token of a new login.</summary>
-	public string NewLogin()
+	public string NewLogin(AccountRole role = AccountRole.Admin)
 	{
 		StartServer();
 		var token = Guid.NewGuid().ToString("N");
 		Services.GetRequiredService<ILoginStore>().Add(
-			Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token))), clock.GetUtcNow());
+			Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token))), role, clock.GetUtcNow());
 		return token;
 	}
 
-	/// <summary>Sets the password of the web interface, as set-password does.</summary>
-	public void SetPassword(string password) => Assert.True(Services.GetRequiredService<LoginService>().SetPassword(password));
+	/// <summary>Sets a password of the web interface, as set-password does.</summary>
+	public void SetPassword(string password, AccountRole role = AccountRole.Admin) =>
+		Assert.True(Services.GetRequiredService<LoginService>().SetPassword(role, password));
 
 	public static Task<HttpResponseMessage> SignIn(HttpClient client, string? password, string? name = LoginService.FirstName) =>
 		client.PostAsJsonAsync("/api/v1/login", new { name, password }, TestContext.Current.CancellationToken);

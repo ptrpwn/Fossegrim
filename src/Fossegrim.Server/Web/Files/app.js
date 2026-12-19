@@ -3,7 +3,7 @@
 import { follow, get, onSignedOut, post, put, remove } from "/server.js";
 import { $, attempt, clock, h, icon, say, seconds, span } from "/page.js";
 import { Fall } from "/fall.js";
-import { commandsView, setupView, settingsView } from "/settings.js";
+import { commandsView, operatorView, setupView, settingsView } from "/settings.js";
 
 /** The bots by their ID, as the server told last. */
 let bots = new Map();
@@ -11,6 +11,8 @@ let bots = new Map();
 let shown = localStorage.getItem("bot");
 let events = null;
 let status = null;
+/** Whether the admin is signed in. An operator controls the music; the server refuses everything else. */
+let isAdmin = false;
 /** When the position of the shown bot was told, to go on counting from there. */
 let heardAt = 0;
 let found = null;
@@ -27,13 +29,13 @@ const path = rest => `/bots/${shown}${rest}`;
 // Signing in
 
 async function start() {
-	const signedIn = await get("/bots").catch(problem => {
+	const account = await get("/account").catch(problem => {
 		if (problem.status !== 401)
 			say(problem.message, true);
 		return null;
 	});
-	if (signedIn)
-		enter();
+	if (account)
+		enter(account);
 	else
 		showLogin();
 }
@@ -58,8 +60,9 @@ $("login-form").addEventListener("submit", async event => {
 	try {
 		await post("/login", { name: $("login-name").value, password: field.value });
 		field.value = "";
+		const account = await get("/account");
 		loginFall.show(0, false);
-		enter();
+		enter(account);
 	} catch (problem) {
 		$("login-problem").textContent = problem.message;
 		field.select();
@@ -71,7 +74,11 @@ onSignedOut(() => {
 		showLogin();
 });
 
-function enter() {
+function enter({ role }) {
+	isAdmin = role === "admin";
+	$("connection").hidden = !isAdmin;
+	// Someone else may have been signed in on this page before.
+	view = "";
 	$("login").hidden = true;
 	$("app").hidden = false;
 	let closedSince = null;
@@ -336,8 +343,11 @@ function showView(name) {
 	const views = {
 		playlist: playlistView,
 		commands: commandsView,
-		settings: () => settingsView(bot(), status, { added, statusChanged: loadStatus, signedOut: showLogin }),
-		setup: () => setupView(added),
+		settings: () => isAdmin
+			? settingsView(bot(), status, { added, statusChanged: loadStatus, signedOut: showLogin })
+			: operatorView(status, showLogin),
+		setup: () => isAdmin ? setupView(added)
+			: h("div", {}, h("p", { class: "none" }, "There is no bot yet. Only the admin can add one."), operatorView(status, showLogin)),
 	};
 	$("view").replaceChildren((views[name] ?? playlistView)());
 	if (name === "playlist" || !views[name]) {
@@ -357,7 +367,7 @@ addEventListener("hashchange", () => {
 function renderNotices() {
 	const notices = [];
 	const tools = status?.tools;
-	const again = h("button", {
+	const again = isAdmin && h("button", {
 		onclick: () => attempt(async () => { await post("/server/tool-checks"); await loadStatus(); }),
 	}, "Check again");
 	if ($("app").classList.contains("lost"))

@@ -22,15 +22,15 @@ internal sealed partial class StartupMessage(
 		LogReachable(address.Url(port));
 		if (SystemdHelpers.IsSystemdService())
 		{
-			if (!logins.HasPassword)
+			if (!logins.HasPassword(AccountRole.Admin))
 				LogNoPassword();
 			return Task.CompletedTask;
 		}
 		console.WriteLine($"Fossegrim runs. Open {address.Url(port)} in a browser.");
-		if (logins.HasPassword)
+		if (logins.HasPassword(AccountRole.Admin))
 			return Task.CompletedTask;
-		console.WriteLine($"Name:     {logins.Name}");
-		console.WriteLine($"Password: {logins.SetRandomPassword()}   It is shown only this once.");
+		console.WriteLine($"Name:     {logins.NameOf(AccountRole.Admin)}");
+		console.WriteLine($"Password: {logins.SetRandomPassword(AccountRole.Admin)}   It is shown only this once.");
 		return Task.CompletedTask;
 	}
 

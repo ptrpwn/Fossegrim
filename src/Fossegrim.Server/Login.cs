@@ -7,10 +7,31 @@ using Microsoft.Extensions.Options;
 
 namespace Fossegrim.Server;
 
-/// <summary>Whoever is signed in to the web interface. There is one account, so all of them are the same to the bots.</summary>
+/// <summary>
+/// Whoever is signed in to the web interface. The bots know the account, but not its name, which would show up in the
+/// TeamSpeak chat.
+/// </summary>
 internal static class WebUser
 {
-	public static Requester Requester { get; } = new("web", "Web", RequesterRole.Admin);
+	private static readonly Requester Admin = new("web", "Web", RequesterRole.Admin);
+	private static readonly Requester Operator = new("web-operator", "Operator", RequesterRole.Operator);
+
+	extension(ClaimsPrincipal user)
+	{
+		public AccountRole Account => Enum.Parse<AccountRole>(
+			user.FindFirstValue(ClaimTypes.Role) ?? throw new InvalidOperationException("Nobody is signed in."));
+
+		public Requester Requester => user.Account switch
+		{
+			AccountRole.Admin => Admin,
+			AccountRole.Operator => Operator,
+			var other => throw new InvalidOperationException($"There is no account {other}."),
+		};
+	}
+
+	/// <summary>For what no use case checks itself.</summary>
+	public static RouteHandlerBuilder ForAdmin(this RouteHandlerBuilder endpoint) =>
+		endpoint.RequireAuthorization(policy => policy.RequireRole(nameof(AccountRole.Admin)));
 }
 
 /// <summary>The cookie that stands for a login. No script can read it, and no other site can have it sent.</summary>
@@ -48,9 +69,9 @@ internal sealed class LoginCookieHandler(
 	{
 		if (LoginCookie.Read(Request) is not { } token)
 			return Task.FromResult(AuthenticateResult.NoResult());
-		if (!logins.IsSignedIn(token))
+		if (logins.SignedInAs(token) is not { } role)
 			return Task.FromResult(AuthenticateResult.Fail("The login has ended."));
-		var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, WebUser.Requester.Name)], Scheme.Name);
+		var identity = new ClaimsIdentity([new Claim(ClaimTypes.Role, role.ToString())], Scheme.Name);
 		return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name)));
 	}
 }

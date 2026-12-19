@@ -81,7 +81,7 @@ public sealed class ListenTests : ServerTest
 	public async Task ProxyOnThisMachineTellsWhoGuesses()
 	{
 		await using var app = await StartOnSocket();
-		app.Services.GetRequiredService<LoginService>().SetPassword("correct horse battery");
+		app.Services.GetRequiredService<LoginService>().SetPassword(AccountRole.Admin, "correct horse battery");
 		for (var i = 0; i < 5; i++)
 			using (var wrong = await SignIn("203.0.113.5", "wrong"))
 				Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);

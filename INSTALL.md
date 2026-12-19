@@ -93,6 +93,7 @@ After five failed attempts an address has to wait a minute. The log names it, fo
 | Read the log | `journalctl -u fossegrim` |
 | Restart it | `sudo systemctl restart fossegrim` |
 | Set a new password | `sudo fossegrim-server set-password` |
+| Set the password of the operator | `sudo fossegrim-server set-password --operator`, or in the settings |
 | Update | Unpack the new download and run `sudo ./install.sh` with the same options as before |
 | Back up | Stop the service and copy `/var/lib/fossegrim` |
 

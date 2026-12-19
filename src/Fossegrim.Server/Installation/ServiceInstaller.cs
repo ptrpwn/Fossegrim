@@ -43,10 +43,10 @@ internal sealed class ServiceInstaller(
 
 		console.WriteLine("Fossegrim runs as a service now and starts with the system.");
 		console.WriteLine($"Web interface: {url}");
-		console.WriteLine($"Name:          {logins.Name}");
-		console.WriteLine(logins.HasPassword
+		console.WriteLine($"Name:          {logins.NameOf(AccountRole.Admin)}");
+		console.WriteLine(logins.HasPassword(AccountRole.Admin)
 			? "The password is the same as before. A new one: sudo fossegrim-server set-password"
-			: $"Password:      {logins.SetRandomPassword()}   It is shown only this once; change it in the settings.");
+			: $"Password:      {logins.SetRandomPassword(AccountRole.Admin)}   It is shown only this once; change it in the settings.");
 	}
 
 	/// <summary>A user that may do nothing but run the server. An existing one is used again, unless it is root.</summary>

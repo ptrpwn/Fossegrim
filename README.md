@@ -52,7 +52,7 @@ At first everyone in the channel of the bot may use all of them. The settings ca
 
 It shows what plays and what comes next, live. You can search, add, play, skip, go to a position, sort the playlist with the mouse or the keyboard, set the volume, and see what played before. The settings hold the bots, who may control them in chat, and the programs on the server. It works on a phone as well.
 
-You sign in with a name and a password. To reach it from the internet, use HTTPS: see [INSTALL.md](INSTALL.md#https-and-the-internet).
+You sign in with a name and a password. There is a second account, `operator`, for others who may control the music but not see or change any settings. It is locked until you give it a password in the settings. To reach it from the internet, use HTTPS: see [INSTALL.md](INSTALL.md#https-and-the-internet).
 
 ## What is different from the original
 
