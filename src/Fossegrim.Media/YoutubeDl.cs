@@ -107,7 +107,11 @@ internal sealed class YoutubeDl(IProcessRunner runner, MediaTools tools)
 internal sealed class JsonYtdlDump
 {
 	public string? title { get; set; }
+	/// <summary>The title of the song, if YouTube knows which one the video is.</summary>
 	public string? track { get; set; }
+	/// <summary>Who performs it, if YouTube knows the song; the main artist first. Not in the entries of a playlist.</summary>
+	public List<string?>? artists { get; set; }
+	public string? channel { get; set; }
 	public float? duration { get; set; }
 	public string? id { get; set; }
 	public string? webpage_url { get; set; }

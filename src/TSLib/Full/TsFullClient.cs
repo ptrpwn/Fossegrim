@@ -37,6 +37,8 @@ public sealed partial class TsFullClient : TsBaseFunctions, IAudioActiveProducer
 	public override ClientType ClientType => ClientType.Full;
 	/// <summary>The client id given to this connection by the server.</summary>
 	public ClientId ClientId => context?.PacketHandler.ClientId ?? ClientId.Null;
+	/// <summary>How long the server took to answer last; <c>null</c> while that is not known.</summary>
+	public TimeSpan? Ping => context?.PacketHandler.NetworkStats.LastPing;
 	/// <summary>The disconnect message when leaving.</summary>
 	public string QuitMessage { get; set; } = "Disconnected";
 	/// <summary>The <see cref="TsVersionSigned"/> used to connect.</summary>

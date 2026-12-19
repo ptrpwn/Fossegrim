@@ -263,6 +263,173 @@ public sealed class ChatCommandTests : PlayerTest
 		Assert.Equal(new SentChat(Channel, "Nothing is playing."), await connection.NextChat());
 	}
 
+	/// <summary>The songs of whole albums are called like the song alone; YouTube tells the artist only with the stream.</summary>
+	[Theory]
+	[InlineData("!this")]
+	[InlineData("!current")]
+	public async Task ThisTellsArtistTitleAndLinkWhereItWasAsked(string message)
+	{
+		var (server, bot) = await StartWithBot();
+		var connection = server.Voice.Connection;
+		server.Media.Performs(Zoo, "Nas");
+		await Playing(server, bot, Zoo, "N.Y. State of Mind");
+
+		connection.Say(message);
+		connection.Say(message, isPrivate: true);
+
+		const string Text = $"Nas - N.Y. State of Mind ([URL]{Zoo}[/URL])";
+		Assert.Equal(new SentChat(Channel, Text), await connection.NextChat());
+		Assert.Equal(new SentChat(Alice, Text), await connection.NextChat());
+	}
+
+	[Fact]
+	public async Task ArtistStaysWithTheTrack()
+	{
+		var (server, bot) = await StartWithBot();
+		var connection = server.Voice.Connection;
+		server.Media.Performs(Zoo, "Nas");
+		await Playing(server, bot, Zoo, "N.Y. State of Mind");
+		using (await bot.Player("pause"))
+		{
+		}
+
+		connection.Say("!this");
+		Assert.Equal(new SentChat(Channel, $"Nas - N.Y. State of Mind ([URL]{Zoo}[/URL])"), await connection.NextChat());
+
+		// The next one names its artist itself.
+		await Queued(server, bot, Next, "Rick Astley - Never Gonna Give You Up");
+		connection.Say("!next");
+		Assert.Equal(new SentChat(Channel, "Skipped: N.Y. State of Mind."), await connection.NextChat());
+		connection.Say("!this");
+		Assert.Equal(new SentChat(Channel, $"Rick Astley - Never Gonna Give You Up ([URL]{Next}[/URL])"), await connection.NextChat());
+	}
+
+	/// <summary>Getting the stream takes seconds. A link to one track has told the artist before.</summary>
+	[Fact]
+	public async Task ArtistIsKnownWhileTheTrackIsBeingPrepared()
+	{
+		var (server, bot) = await StartWithBot();
+		var connection = server.Voice.Connection;
+		await ConnectSuccessfully(server, bot);
+		server.Media.AddPlaylist(Zoo, server.Media.Track(Zoo, "N.Y. State of Mind") with { Artist = "Nas" });
+		var stream = server.Media.HoldStream(Zoo);
+		using (await bot.Enqueue(Zoo))
+			await stream.Asked;
+
+		connection.Say("!this");
+
+		Assert.Equal(new SentChat(Channel, $"Nas - N.Y. State of Mind ([URL]{Zoo}[/URL])"), await connection.NextChat());
+	}
+
+	[Fact]
+	public async Task ThisTellsWhenNothingPlays()
+	{
+		var (server, _) = await StartWithBot();
+
+		server.Voice.Connection.Say("!this");
+
+		Assert.Equal(new SentChat(Channel, "Nothing is playing."), await server.Voice.Connection.NextChat());
+	}
+
+	[Fact]
+	public async Task StatusTellsHowTheBotIsDoing()
+	{
+		var (server, bot) = await StartWithBot();
+		var connection = server.Voice.Connection;
+		Clock.Advance(TimeSpan.FromMinutes(5));
+		await ConnectSuccessfully(server, bot);
+		server.Media.Performs(Zoo, "Nas");
+		await Playing(server, bot, Zoo, "N.Y. State of Mind");
+		await Queued(server, bot, Next, "Never Gonna Give You Up");
+		connection.FakeAudio.Progress(TimeSpan.FromSeconds(12));
+		await bot.Has(state => state.Player.Position == TimeSpan.FromSeconds(12), "at 12 seconds");
+		Clock.Advance(TimeSpan.FromMinutes(62));
+		connection.Ping = TimeSpan.FromMilliseconds(20.6);
+		var version = (await server.Status()).Version;
+
+		connection.Say("!status");
+
+		Assert.Equal(
+			new SentChat(Channel,
+				$"Fossegrim {version}, running for 1 h 7 min\n"
+				+ "Connected for 1 h 2 min, ping 21 ms\n"
+				+ "Now playing: Nas - N.Y. State of Mind (0:\u206012 of 0:\u206019), requested by Web\n"
+				+ "Playlist: 1 more\n"
+				+ "Volume: 50. Repeat: off."),
+			await connection.NextChat());
+	}
+
+	[Fact]
+	public async Task StatusTellsWhenNothingPlays()
+	{
+		var (server, bot) = await StartWithBot();
+		await ConnectSuccessfully(server, bot);
+
+		server.Voice.Connection.Say("!status", isPrivate: true);
+
+		var answer = await server.Voice.Connection.NextChat();
+		Assert.Equal(Alice, answer.Target);
+		Assert.EndsWith("\nConnected for 0 s\nNothing is playing.\nPlaylist: nothing more\nVolume: 50. Repeat: off.", answer.Text);
+	}
+
+	[Theory]
+	[InlineData("!fwd", "Skipped: Me at the zoo.", "Never Gonna Give You Up", 1)]
+	[InlineData("!next 1", "Skipped: Me at the zoo.", "Never Gonna Give You Up", 1)]
+	[InlineData("!next 2", "Skipped: 2 tracks.", "Gangnam Style", 0)]
+	[InlineData("!ffwd", "Skipped: 2 tracks.", "Gangnam Style", 0)]
+	public async Task NextGoesOnByAsManyTracksAsAsked(string message, string answer, string title, int left)
+	{
+		var (server, bot) = await StartWithBot();
+		var connection = server.Voice.Connection;
+		await Playing(server, bot);
+		await Queued(server, bot, Next, "Never Gonna Give You Up");
+		await Queued(server, bot, Third, "Gangnam Style");
+
+		connection.Say(message);
+
+		Assert.Equal(new SentChat(Channel, answer), await connection.NextChat());
+		var state = await bot.State();
+		Assert.Equal(title, state.Player.Current?.Title);
+		Assert.Equal(left, state.Queue.Count);
+		// What was skipped counts as played: one can go back to the track right before.
+		using (await bot.Player("previous"))
+			Assert.Equal(left == 1 ? "Me at the zoo" : "Never Gonna Give You Up", (await bot.State()).Player.Current?.Title);
+	}
+
+	[Fact]
+	public async Task NextKeepsTheOrderWhileEverythingRepeats()
+	{
+		var (server, bot) = await StartWithBot();
+		await Playing(server, bot);
+		await Queued(server, bot, Next, "Never Gonna Give You Up");
+		await Queued(server, bot, Third, "Gangnam Style");
+		using (await bot.Repeat("all"))
+		{
+		}
+
+		server.Voice.Connection.Say("!ffwd");
+
+		await server.Voice.Connection.NextChat();
+		Assert.Equal(["Me at the zoo", "Never Gonna Give You Up"], (await bot.State()).Queue.Select(item => item.Title));
+	}
+
+	[Theory]
+	[InlineData("!ffwd", "There is no such number in the playlist. !playlist shows the numbers.")]
+	[InlineData("!next 0", "!next plays the next track of the playlist. !next 3 goes on by three tracks.")]
+	public async Task NextThatGoesNowhereChangesNothing(string message, string answer)
+	{
+		var (server, bot) = await StartWithBot();
+		await Playing(server, bot);
+		var next = await Queued(server, bot, Next, "Never Gonna Give You Up");
+
+		server.Voice.Connection.Say(message);
+
+		Assert.Equal(new SentChat(Alice, answer), await server.Voice.Connection.NextChat());
+		var state = await bot.State();
+		Assert.Equal("Me at the zoo", state.Player.Current?.Title);
+		Assert.Equal([next], state.Queue.Select(item => item.Id));
+	}
+
 	[Fact]
 	public async Task HelpListsTheCommandsPrivately()
 	{
@@ -274,7 +441,7 @@ public sealed class ChatCommandTests : PlayerTest
 		var answer = await connection.NextChat();
 		Assert.Equal(Alice, answer.Target);
 		Assert.All(
-			["!play", "!add", "!playlist", "!next", "!previous", "!np", "!remove", "!pause", "!resume", "!stop", "!volume", "!help"],
+			["!play", "!add", "!playlist", "!next", "!ffwd", "!previous", "!np", "!this", "!status", "!remove", "!pause", "!resume", "!stop", "!volume", "!help"],
 			command => Assert.Contains(command, answer.Text));
 		Assert.InRange(answer.Text.Length, 1, 1024);
 	}

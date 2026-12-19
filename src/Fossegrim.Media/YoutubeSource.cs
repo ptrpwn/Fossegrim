@@ -10,6 +10,8 @@ public sealed class YoutubeSource(IProcessRunner runner, MediaTools tools) : IMe
 	private static readonly HashSet<string> Hosts =
 		new(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"], StringComparer.OrdinalIgnoreCase);
 
+	private const string TopicChannel = " - Topic";
+
 	private static readonly string[] VideoPaths = ["/shorts/", "/live/", "/embed/"];
 
 	private readonly YoutubeDl youtubeDl = new(runner, tools);
@@ -46,7 +48,7 @@ public sealed class YoutubeSource(IProcessRunner runner, MediaTools tools) : IMe
 		var page = video.webpage_url is { } found && Uri.TryCreate(found, UriKind.Absolute, out var foundLink) && Accepts(foundLink)
 			? found
 			: link;
-		return new Resolution([new TrackInfo(Id, page, video.title, DurationOf(video))], StreamOf(video));
+		return new Resolution([new TrackInfo(Id, page, video.title, DurationOf(video)) { Artist = ArtistOf(video) }], StreamOf(video));
 	}
 
 	public async Task<StreamInfo> GetStreamAsync(TrackInfo track, CancellationToken cancellationToken)
@@ -57,8 +59,25 @@ public sealed class YoutubeSource(IProcessRunner runner, MediaTools tools) : IMe
 
 	private static StreamInfo? StreamOf(JsonYtdlDump video) =>
 		Uri.TryCreate(video.url, UriKind.Absolute, out var url) && (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp)
-			? new StreamInfo(url)
+			? new StreamInfo(url, ArtistOf(video))
 			: null;
+
+	/// <summary>
+	/// Who performs the video, if its title does not say it. The videos of whole albums are called like the song alone; most
+	/// others are called "artist - title" by those who made them.
+	/// </summary>
+	private static string? ArtistOf(JsonYtdlDump video)
+	{
+		List<string> artists = [.. (video.artists ?? []).OfType<string>().Select(artist => artist.Trim()).Where(artist => artist.Length > 0)];
+		// YouTube makes these channels for the songs of an artist.
+		if (artists.Count == 0 && video.channel is { } channel && channel.EndsWith(TopicChannel, StringComparison.Ordinal))
+			artists = [channel[..^TopicChannel.Length]];
+		if (artists is not [{ Length: > 0 } main, ..] || video.title is not { } title)
+			return null;
+		// A song may be called like its artist.
+		var named = title.Length > main.Length && title.Contains(main, StringComparison.OrdinalIgnoreCase);
+		return named || (title.Contains(" - ", StringComparison.Ordinal) && title != video.track) ? null : string.Join(", ", artists);
+	}
 
 	/// <summary>The videos of a search or a playlist that can be played; or the one video, if yt-dlp found one.</summary>
 	private List<TrackInfo> EntriesOf(JsonYtdlDump answer, int maxItems)
@@ -75,7 +94,7 @@ public sealed class YoutubeSource(IProcessRunner runner, MediaTools tools) : IMe
 	private TrackInfo? TrackOf(JsonYtdlDump? video, string? page) =>
 		video is { title: { } title } && !string.IsNullOrWhiteSpace(title)
 		&& Uri.TryCreate(page, UriKind.Absolute, out var link) && Accepts(link) && IsVideo(link)
-			? new TrackInfo(Id, page, title, DurationOf(video))
+			? new TrackInfo(Id, page, title, DurationOf(video)) { Artist = ArtistOf(video) }
 			: null;
 
 	private static TimeSpan? DurationOf(JsonYtdlDump video) =>

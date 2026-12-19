@@ -15,7 +15,11 @@ public sealed record BotState(Guid Id, long Version, string Nickname, BotConnect
 
 /// <param name="Reason">Why the bot is in this state, when that is not obvious.</param>
 /// <param name="ChannelProblem">Why the bot is not in the channel of its settings, when it could not join it on connecting.</param>
-public sealed record BotConnection(ConnectionState State, string? Reason = null, string? ChannelProblem = null);
+public sealed record BotConnection(ConnectionState State, string? Reason = null, string? ChannelProblem = null)
+{
+	/// <summary>When the bot connected, as a timestamp of the clock; <c>null</c> while it is not connected.</summary>
+	public long? Since { get; init; }
+}
 
 public enum ConnectionState
 {

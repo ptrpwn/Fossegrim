@@ -33,6 +33,15 @@ public abstract record ChatNotice
 	/// <summary>What plays now, or that nothing does.</summary>
 	public sealed record Current(PlayerView Player) : ChatNotice;
 
+	/// <summary>What plays now in short, to pass on: artist, title and link; or that nothing does.</summary>
+	public sealed record CurrentTrack(PlayerView Player) : ChatNotice;
+
+	/// <summary>How the bot is doing.</summary>
+	/// <param name="Version">Of the server.</param>
+	/// <param name="Running">How long the server has been running.</param>
+	/// <param name="Connected">How long the bot has been on the voice server; <c>null</c> when it is not.</param>
+	public sealed record Status(BotStatus Bot, string Version, TimeSpan Running, TimeSpan? Connected) : ChatNotice;
+
 	/// <summary>What plays, and one page of what plays next.</summary>
 	/// <param name="Page">From 1.</param>
 	public sealed record Playlist(PlaybackView View, int Page) : ChatNotice
@@ -82,8 +91,9 @@ public abstract record ChatNotice
 	/// <summary>The item was taken out of the queue as asked.</summary>
 	public sealed record Removed(QueueItem Item) : ChatNotice;
 
-	/// <summary>The item was skipped as asked.</summary>
-	public sealed record Skipped(QueueItem Item) : ChatNotice;
+	/// <summary>The items were skipped as asked.</summary>
+	/// <param name="Items">At least one.</param>
+	public sealed record Skipped(IReadOnlyList<QueueItem> Items) : ChatNotice;
 }
 
 /// <summary>Port: the words of the chat notices.</summary>

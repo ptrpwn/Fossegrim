@@ -357,6 +357,32 @@ public sealed class YoutubeSourceTests
 		Assert.Contains("itag=251", stream.Url.Query);
 	}
 
+	/// <summary>As YouTube answered for these in December 2026.</summary>
+	[Theory]
+	[InlineData("""{"title": "N.Y. State of Mind", "track": "N.Y. State of Mind", "artists": ["Nas"], "channel": "Nas"}""", "Nas")]
+	[InlineData("""{"title": "Misaligned Logic", "track": null, "artists": null, "channel": "Cignol - Topic"}""", "Cignol")]
+	[InlineData("""{"title": "Live - Remastered", "track": "Live - Remastered", "artists": ["Nas", "AZ"]}""", "Nas, AZ")]
+	[InlineData("""{"title": "Iron Maiden", "track": "Iron Maiden", "artists": ["Iron Maiden"]}""", "Iron Maiden")]
+	// The title says it already.
+	[InlineData("""{"title": "NAS - Represent (Official Video)", "track": "Represent", "artists": ["Nas"]}""", null)]
+	[InlineData("""{"title": "Jay Z - 99 Problems", "track": "99 Problems", "artists": ["JAŸ-Z"]}""", null)]
+	// Whoever uploaded it need not perform it.
+	[InlineData("""{"title": "Dj Premier - Classic", "track": null, "artists": null, "channel": "GSweed"}""", null)]
+	[InlineData("""{"title": "Me at the zoo", "artists": [null, " "], "channel": "jawed"}""", null)]
+	[InlineData("""{"title": "Me at the zoo", "channel": " - Topic"}""", null)]
+	public async Task StreamTellsTheArtistUnlessTheTitleDoes(string output, string? artist)
+	{
+		runner.AnswerWith(output[..^1] + """, "url": "https://example.com/audio"}""");
+
+		var stream = await source.GetStreamAsync(new TrackInfo("youtube", Zoo, "Zoo", null), TestContext.Current.CancellationToken);
+
+		Assert.Equal(artist, stream.Artist);
+
+		var (tracks, _) = await source.ResolveAsync(Zoo, 1, TestContext.Current.CancellationToken);
+
+		Assert.Equal(artist, Assert.Single(tracks).Artist);
+	}
+
 	[Theory]
 	[InlineData("{\"title\": \"Zoo\", \"url\": \"file:///etc/passwd\"}")]
 	[InlineData("{\"title\": \"Zoo\", \"url\": \"concat:https://a|https://b\"}")]

@@ -49,6 +49,10 @@ internal sealed class ChatTexts : IChatTexts
 			ChatNotice.NotFound(var link, var failure) => Text("NotFound", link, Format(failure)),
 			ChatNotice.TrackFailed(var track, var failure) => Text("TrackFailed", track.Title, Format(failure)),
 			ChatNotice.Current(var player) => Format(player),
+			// The markup keeps the bracket after the link out of it.
+			ChatNotice.CurrentTrack({ Current: { } item } player) => $"{FullName(player)} ([URL]{item.Track?.Link ?? item.Link}[/URL])",
+			ChatNotice.CurrentTrack => Text("NothingPlaying"),
+			ChatNotice.Status status => Format(status),
 			ChatNotice.Playlist(var view, var page) => Format(view, page),
 			ChatNotice.History(var last) => Format(last),
 			ChatNotice.Found(var tracks) =>
@@ -60,7 +64,8 @@ internal sealed class ChatTexts : IChatTexts
 			ChatNotice.Stopped => Text("Stopped"),
 			ChatNotice.VolumeSet(var volume) => Text("VolumeSet", volume),
 			ChatNotice.Removed(var item) => Text("Removed", NameOf(item)),
-			ChatNotice.Skipped(var item) => Text("Skipped", NameOf(item)),
+			ChatNotice.Skipped([var item]) => Text("Skipped", NameOf(item)),
+			ChatNotice.Skipped(var items) => Text("SkippedMany", items.Count),
 			ChatNotice.Moved(var item, var position) => Text("Moved", NameOf(item), position),
 			ChatNotice.Shuffled => Text("Shuffled"),
 			ChatNotice.Cleared => Text("Cleared"),
@@ -89,6 +94,32 @@ internal sealed class ChatTexts : IChatTexts
 			{ State: PlayerState.Paused, Current: var item } => Text("PausedAt", Line(item, int.MaxValue), item.Track?.Link ?? item.Link),
 			{ Current: var item } => Text("Playing", Line(item, int.MaxValue), item.Track?.Link ?? item.Link),
 		};
+
+		/// <summary>One line each for the server, the connection, what plays, what follows and how it is played.</summary>
+		private string Format(ChatNotice.Status status)
+		{
+			var (connection, ping, (player, queue)) = status.Bot;
+			List<string> lines = [Text("Status.Server", status.Version, Span(status.Running))];
+			if (status.Connected is { } connected)
+				lines.Add(ping is { } measured
+					? Text("Status.ConnectedWithPing", Span(connected), Math.Round(measured.TotalMilliseconds))
+					: Text("Status.Connected", Span(connected)));
+			if (connection.ChannelProblem is not null)
+				lines.Add(Text("Status.NotInChannel"));
+			if (player.Current is not { } item)
+				lines.Add(Text("NothingPlaying"));
+			else
+			{
+				var progress = item.Track?.Duration is { } duration
+					? Text("Status.Progress", Duration(player.Position), Duration(duration))
+					: Duration(player.Position);
+				lines.Add(Text(player.State == PlayerState.Paused ? "PausedLine" : "PlayingLine",
+					Text("Line", Cut(FullName(player), 200), progress, item.RequestedBy.Name)));
+			}
+			lines.Add(queue.IsEmpty ? Text("Status.NothingNext") : Text("Status.Next", queue.Count));
+			lines.Add($"{Text("VolumeSet", player.Volume)} {Text($"Repeat.{player.Repeat}")}");
+			return string.Join('\n', lines);
+		}
 
 		/// <summary>What plays, and one page of what follows.</summary>
 		private string Format(PlaybackView view, int page)
@@ -154,6 +185,19 @@ internal sealed class ChatTexts : IChatTexts
 
 	private static string Cut(string text, int length) =>
 		text.Length <= length ? text : length <= 0 ? "" : text[..(length - 1)] + "…";
+
+	/// <summary>Artist and title of what plays. Most titles name the artist already.</summary>
+	private static string FullName(PlayerView player) =>
+		player.Artist is { } artist ? $"{artist} - {NameOf(player.Current!)}" : NameOf(player.Current!);
+
+	/// <summary>How long something has lasted, in its two largest units.</summary>
+	private static string Span(TimeSpan span) => span switch
+	{
+		{ Days: > 0 } => $"{span.Days} d {span.Hours} h",
+		{ Hours: > 0 } => $"{span.Hours} h {span.Minutes} min",
+		{ Minutes: > 0 } => $"{span.Minutes} min",
+		_ => $"{span.Seconds} s",
+	};
 
 	/// <summary>The title, or the link while it is not known.</summary>
 	private static string NameOf(QueueItem item) => item.Track?.Title ?? item.Link;

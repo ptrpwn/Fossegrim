@@ -55,7 +55,15 @@ public sealed class ChatTextsTests
 		new ChatNotice.Stopped(),
 		new ChatNotice.VolumeSet(30),
 		new ChatNotice.Removed(Item),
-		new ChatNotice.Skipped(Item),
+		new ChatNotice.Skipped([Item]),
+		new ChatNotice.Skipped([Item, Item]),
+		new ChatNotice.CurrentTrack(new PlayerView(PlayerState.Idle, null, 50)),
+		new ChatNotice.CurrentTrack(new PlayerView(PlayerState.Playing, LongItem, 50) { Artist = LongTitle }),
+		new ChatNotice.Status(new BotStatus(new BotConnection(ConnectionState.Connected, ChannelProblem: "No."), TimeSpan.FromMilliseconds(20),
+			new PlaybackView(new PlayerView(PlayerState.Playing, LongItem, 50) { Artist = LongTitle }, [Item])),
+			"1.2.0", TimeSpan.FromDays(400), TimeSpan.FromHours(30)),
+		.. Enum.GetValues<RepeatMode>().Select(mode => new ChatNotice.Status(new BotStatus(new BotConnection(ConnectionState.Stopped), null,
+			new PlaybackView(new PlayerView(PlayerState.Idle, null, 50) { Repeat = mode }, [])), "1.2.0", TimeSpan.Zero, null)),
 	];
 
 	[Fact]
@@ -129,6 +137,28 @@ public sealed class ChatTextsTests
 		Assert.Equal(
 			"Gerade läuft nichts.\nDanach (1):\n1. Me at the zoo (0:\u206019), gewünscht von Alice",
 			texts.Format(new ChatNotice.Playlist(new PlaybackView(new PlayerView(PlayerState.Idle, null, 50), [Item]), 1), Language.German));
+	}
+
+	[Fact]
+	public void StatusIsAlsoWrittenInGerman()
+	{
+		var player = new PlayerView(PlayerState.Paused, Item with { Track = Zoo with { Duration = null } }, 50)
+		{
+			Position = TimeSpan.FromSeconds(12),
+			Artist = "jawed",
+		};
+		var status = new ChatNotice.Status(
+			new BotStatus(new BotConnection(ConnectionState.Connected, ChannelProblem: "The channel does not exist."), null, new PlaybackView(player, [])),
+			"1.2.0", new TimeSpan(2, 3, 4, 5), TimeSpan.FromSeconds(59));
+
+		Assert.Equal(
+			"Fossegrim 1.2.0, läuft seit 2 d 3 h\n"
+			+ "Verbunden seit 59 s\n"
+			+ "Nicht in meinem eigenen Channel: Ich kam nicht hinein.\n"
+			+ "Pausiert: jawed - Me at the zoo (0:\u206012), gewünscht von Alice\n"
+			+ "Playlist: nichts mehr\n"
+			+ "Lautstärke: 50. Wiederholen: aus.",
+			new ChatTexts().Format(status, Language.German));
 	}
 
 	[Theory]

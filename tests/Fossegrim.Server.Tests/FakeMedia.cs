@@ -14,6 +14,7 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 	private readonly ConcurrentDictionary<string, Func<int, Task<IReadOnlyList<TrackInfo>>>> tracks = new();
 	private readonly ConcurrentDictionary<string, string> brokenStreams = new();
 	private readonly ConcurrentDictionary<string, HeldStream> heldStreams = new();
+	private readonly ConcurrentDictionary<string, string> artists = new();
 	private readonly Channel<FakeAudioSource> opened = Channel.CreateUnbounded<FakeAudioSource>();
 	private ImmutableList<(string Query, int MaxItems)> resolutions = [];
 	private ImmutableList<TrackInfo> streamed = [];
@@ -103,7 +104,11 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 		return StreamOf(track);
 	}
 
-	private static StreamInfo StreamOf(TrackInfo track) => new(new Uri($"https://stream.example/{Uri.EscapeDataString(track.Link)}"));
+	/// <summary>Makes the stream of a link tell who performs it.</summary>
+	public void Performs(string link, string artist) => artists[link] = artist;
+
+	private StreamInfo StreamOf(TrackInfo track) =>
+		new(new Uri($"https://stream.example/{Uri.EscapeDataString(track.Link)}"), artists.GetValueOrDefault(track.Link));
 
 	public Task<IAudioSource> OpenAsync(StreamInfo stream, TimeSpan start, CancellationToken cancellationToken)
 	{

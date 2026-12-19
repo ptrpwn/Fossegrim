@@ -28,16 +28,25 @@ public sealed record PlayerView(PlayerState State, QueueItem? Current, int Volum
 	/// <summary>How far the current item got, as far as it is known.</summary>
 	public TimeSpan Position { get; init; }
 
+	/// <summary>
+	/// Who performs the current item, when that is known and its title does not say it; at the latest once its stream is there.
+	/// </summary>
+	public string? Artist { get; init; }
+
 	/// <summary>What happens when an item ends.</summary>
 	public RepeatMode Repeat { get; init; }
 
 	/// <summary>Nothing plays; the volume stays.</summary>
-	public PlayerView ToIdle() => this with { State = PlayerState.Idle, Current = null, Position = TimeSpan.Zero };
+	public PlayerView ToIdle() => this with { State = PlayerState.Idle, Current = null, Position = TimeSpan.Zero, Artist = null };
 }
 
 /// <summary>What plays and what follows, as anyone who listens may know it.</summary>
 /// <param name="Queue">What plays after the current item, in this order.</param>
 public sealed record PlaybackView(PlayerView Player, ImmutableList<QueueItem> Queue);
+
+/// <summary>How the bot is doing, as anyone who listens may know it.</summary>
+/// <param name="Ping">How long the voice server takes to answer; <c>null</c> when it is not known.</param>
+public sealed record BotStatus(BotConnection Connection, TimeSpan? Ping, PlaybackView Playback);
 
 /// <summary>Where something new goes.</summary>
 public enum Placement

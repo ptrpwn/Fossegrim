@@ -151,6 +151,8 @@ internal sealed class FakeVoiceConnection : IVoiceConnection
 		return Task.CompletedTask;
 	}
 
+	public TimeSpan? Ping { get; set; }
+
 	/// <summary>The server groups the voice server has.</summary>
 	public IReadOnlyList<ServerGroup> ServerGroups { get; set; } = [];
 

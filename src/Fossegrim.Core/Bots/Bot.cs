@@ -111,6 +111,9 @@ internal sealed partial class Bot
 
 	public BotState State => state;
 
+	/// <inheritdoc cref="IVoiceConnection.Ping"/>
+	public TimeSpan? Ping => voice.Ping;
+
 	public BotConfiguration Configuration => configuration;
 
 	public Task<Result<BotState>> Connect() => Ask(new BotMessage.Connect());
@@ -299,7 +302,7 @@ internal sealed partial class Bot
 
 		case BotMessage.Connected(var connected, var channelProblem) when connected == attempt:
 			connectedAt = time.GetTimestamp();
-			Change(state with { Connection = new BotConnection(ConnectionState.Connected, ChannelProblem: channelProblem) });
+			Change(state with { Connection = new BotConnection(ConnectionState.Connected, ChannelProblem: channelProblem) { Since = connectedAt } });
 			OnConnected();
 			break;
 
@@ -364,7 +367,7 @@ internal sealed partial class Bot
 			break;
 
 		case BotMessage.Skip skip:
-			skip.Reply.SetResult(HandleSkip(skip.Current, skip.OnlyOf));
+			skip.Reply.SetResult(HandleSkip(skip.Current, skip.OnlyOf, skip.Count));
 			break;
 
 		case BotMessage.Answer(var target, var notice):

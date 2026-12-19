@@ -11,7 +11,7 @@ public sealed class ChatPermissionTests : PlayerTest
 	private const string NotAllowed = "You are not allowed to do this.";
 	private const string NotOwn = "You may only skip or remove what you asked for.";
 	private const string NotInChannel = "Only users in the channel of the bot may do this.";
-	private const string ControlOff = "The bot is controlled in the web interface only. In chat, !np, !playlist, !history and !help work.";
+	private const string ControlOff = "The bot is controlled in the web interface only. In chat, !np, !this, !status, !playlist, !history and !help work.";
 	private const string DjGroup = "6";
 
 	private static readonly ChatTarget Channel = ChatTarget.Channel.Instance;
@@ -151,6 +151,24 @@ public sealed class ChatPermissionTests : PlayerTest
 	}
 
 	[Fact]
+	public async Task ListenersSkipSeveralTracksOnlyIfTheyAskedForAllOfThem()
+	{
+		var (server, bot) = await Selected();
+		var connection = server.Voice.Connection;
+		await Playing(server, bot);
+		await PlayedBy(server, bot, Lena, Next, "Never Gonna Give You Up");
+		var others = await Queued(server, bot, Third, "Gangnam Style");
+		await Queued(server, bot, Zoo, "Me at the zoo");
+
+		connection.Say("!ffwd", Lena);
+
+		Assert.Equal(new SentChat(Private(Lena), NotOwn), await connection.NextChat());
+		var state = await bot.State();
+		Assert.Equal("Never Gonna Give You Up", state.Player.Current?.Title);
+		Assert.Equal(others, state.Queue[0].Id);
+	}
+
+	[Fact]
 	public async Task ListenersRemoveOnlyWhatTheyAskedFor()
 	{
 		var (server, bot) = await Selected();
@@ -184,12 +202,12 @@ public sealed class ChatPermissionTests : PlayerTest
 		Assert.Equal(new SentChat(Channel, "Skipped: Me at the zoo."), await connection.NextChat());
 	}
 
-	public static TheoryData<string> Queries => ["!np", "!playlist", "!history", "!help"];
+	public static TheoryData<string> Queries => ["!np", "!this", "!status", "!playlist", "!history", "!help"];
 
 	public static TheoryData<string> Commands =>
 		[
 			"!play https://youtu.be/dQw4w9WgXcQ", "!add https://youtu.be/dQw4w9WgXcQ", "!playnext https://youtu.be/dQw4w9WgXcQ",
-			"!search zoo", "!skip", "!previous", "!remove 1", "!pause", "!resume", "!stop", "!volume 40", "!seek 1",
+			"!search zoo", "!skip", "!ffwd", "!previous", "!remove 1", "!pause", "!resume", "!stop", "!volume 40", "!seek 1",
 			"!repeat all", "!shuffle", "!clear", "!jump 1", "!move 1 1", "!home",
 		];
 

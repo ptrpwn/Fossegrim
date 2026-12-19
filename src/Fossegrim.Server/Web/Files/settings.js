@@ -283,7 +283,8 @@ const commands = [
 		["!search words", "Shows what YouTube finds. Then !play 2 or !add 2 takes the second one.", "!find"],
 	]],
 	["Control", [
-		["!next", "Plays the next track of the playlist.", "!skip, !n"],
+		["!next", "Plays the next track of the playlist. !next 3 goes on by three tracks.", "!skip, !n, !fwd"],
+		["!ffwd", "Skips to the track after the next one, like !next 2."],
 		["!previous", "Goes back to the track before.", "!prev, !back"],
 		["!pause and !resume", "Hold the track, and go on.", "!unpause"],
 		["!stop", "Ends the music and keeps the playlist. !play goes on."],
@@ -294,6 +295,7 @@ const commands = [
 	["Playlist", [
 		["!playlist", "What plays and what comes next. !playlist 2 shows the second page.", "!queue, !list"],
 		["!np", "What is playing, with its link.", "!song"],
+		["!this", "Only artist, title and link of what is playing.", "!current"],
 		["!jump 3", "Plays number 3 of the playlist now.", "!goto"],
 		["!remove 3", "Takes number 3 out of the playlist.", "!rm, !delete"],
 		["!move 5 1", "Makes number 5 the first one.", "!mv"],
@@ -304,6 +306,7 @@ const commands = [
 	["Bot", [
 		["!come", "The bot comes into your channel.", "!join"],
 		["!home", "It goes back to its own channel.", "!leave"],
+		["!status", "The connection, how long the bot has been running, what is playing and more."],
 		["!help", "All commands in short. !help play tells more about one.", "!commands"],
 	]],
 ];

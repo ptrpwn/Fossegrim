@@ -28,12 +28,15 @@ Written into the channel of the bot, or to the bot as a private message.
 | `!add <link or words>` | Adds it to the end of the playlist. A link to a YouTube playlist adds all its tracks | `!a` |
 | `!playnext <link or words>` | Plays it after the current track | `!insert` |
 | `!search <words>` | Shows what YouTube finds. Then `!play 2` or `!add 2` takes the second one | `!find` |
-| `!next` | Plays the next track of the playlist | `!skip`, `!n` |
+| `!next` | Plays the next track of the playlist. `!next 3` goes on by three tracks | `!skip`, `!n`, `!fwd` |
+| `!ffwd` | Skips to the track after the next one, like `!next 2` | |
 | `!previous` | Goes back to the track before | `!prev`, `!back` |
 | `!pause`, `!resume` | Hold the track, and go on | `!unpause` |
 | `!stop` | Ends the music and keeps the playlist. `!play` goes on | |
 | `!playlist` | What plays and what comes next. `!playlist 2` shows the second page | `!queue`, `!list` |
 | `!np` | What is playing, with its link | `!song` |
+| `!this` | Only artist, title and link of what is playing | `!current` |
+| `!status` | The connection, how long the bot has been running, what is playing and more | |
 | `!seek 1:30` | Goes to a position. `!seek +30` and `!seek -10` go on or back | |
 | `!volume 40` | From 0 to 100. `!volume +10` and `!volume -10` change it | `!vol`, `!v` |
 | `!repeat one` | Repeats this track. Also `!repeat all` and `!repeat off` | `!loop` |

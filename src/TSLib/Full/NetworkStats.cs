@@ -70,6 +70,16 @@ public sealed class NetworkStats
 		}
 	}
 
+	/// <summary>The last ping that was answered; <c>null</c> when none was yet.</summary>
+	public TimeSpan? LastPing
+	{
+		get
+		{
+			lock (queueLock)
+				return pingTimes.Count > 0 ? pingTimes.Last() : null;
+		}
+	}
+
 	private static PacketKind TypeToKind(PacketType type)
 	{
 		return type switch

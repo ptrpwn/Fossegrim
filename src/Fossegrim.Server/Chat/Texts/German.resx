@@ -97,6 +97,9 @@
   <data name="Skipped" xml:space="preserve">
     <value>Übersprungen: {0}.</value>
   </data>
+  <data name="SkippedMany" xml:space="preserve">
+    <value>Übersprungen: {0} Titel.</value>
+  </data>
   <data name="Moved" xml:space="preserve">
     <value>Verschoben: {0} ist jetzt Nummer {1}.</value>
   </data>
@@ -108,6 +111,27 @@
   </data>
   <data name="WentTo" xml:space="preserve">
     <value>Weiter geht's bei {0}.</value>
+  </data>
+  <data name="Status.Server" xml:space="preserve">
+    <value>Fossegrim {0}, läuft seit {1}</value>
+  </data>
+  <data name="Status.Connected" xml:space="preserve">
+    <value>Verbunden seit {0}</value>
+  </data>
+  <data name="Status.ConnectedWithPing" xml:space="preserve">
+    <value>Verbunden seit {0}, Ping {1} ms</value>
+  </data>
+  <data name="Status.NotInChannel" xml:space="preserve">
+    <value>Nicht in meinem eigenen Channel: Ich kam nicht hinein.</value>
+  </data>
+  <data name="Status.Progress" xml:space="preserve">
+    <value>{0} von {1}</value>
+  </data>
+  <data name="Status.Next" xml:space="preserve">
+    <value>Playlist: noch {0}</value>
+  </data>
+  <data name="Status.NothingNext" xml:space="preserve">
+    <value>Playlist: nichts mehr</value>
   </data>
   <data name="Repeat.Off" xml:space="preserve">
     <value>Wiederholen: aus.</value>
@@ -125,9 +149,10 @@
 !playnext &lt;Link oder Suche&gt; – nach diesem Titel spielen
 !search &lt;Wörter&gt; – dann aussuchen: !play 2 oder !add 2
 !playlist – was als Nächstes kommt
-!next, !previous, !jump 3
+!next, !ffwd, !previous, !jump 3
 !pause, !resume, !stop
-!np – was gerade läuft
+!np, !this – was gerade läuft
+!status – wie es mir geht
 !seek 1:30, !seek +30
 !volume 40, !volume +10
 !repeat off, one oder all
@@ -152,7 +177,10 @@
     <value>!playlist zeigt, was läuft und was danach kommt. !playlist 2 zeigt die zweite Seite.</value>
   </data>
   <data name="Usage.next" xml:space="preserve">
-    <value>!next spielt den nächsten Titel der Playlist.</value>
+    <value>!next spielt den nächsten Titel der Playlist. !next 3 springt drei Titel weiter.</value>
+  </data>
+  <data name="Usage.ffwd" xml:space="preserve">
+    <value>!ffwd springt zum übernächsten Titel, wie !next 2.</value>
   </data>
   <data name="Usage.previous" xml:space="preserve">
     <value>!previous geht zum vorigen Titel zurück. Der aktuelle kommt danach wieder.</value>
@@ -171,6 +199,12 @@
   </data>
   <data name="Usage.np" xml:space="preserve">
     <value>!np zeigt, was gerade läuft, mit Link.</value>
+  </data>
+  <data name="Usage.this" xml:space="preserve">
+    <value>!this zeigt Künstler, Titel und Link von dem, was gerade läuft.</value>
+  </data>
+  <data name="Usage.status" xml:space="preserve">
+    <value>!status zeigt die Verbindung, wie lange ich schon laufe, was gerade läuft und mehr.</value>
   </data>
   <data name="Usage.seek" xml:space="preserve">
     <value>!seek 1:30 springt an eine Stelle im Titel. !seek +30 und !seek -10 springen Sekunden vor oder zurück.</value>
@@ -239,7 +273,7 @@
     <value>Der Titel läuft schon nicht mehr.</value>
   </data>
   <data name="Refusal.ChatControlOff" xml:space="preserve">
-    <value>Mich kannst du nur auf der Webseite steuern. Im Chat gehen !np, !playlist, !history und !help.</value>
+    <value>Mich kannst du nur auf der Webseite steuern. Im Chat gehen !np, !this, !status, !playlist, !history und !help.</value>
   </data>
   <data name="Refusal.NotInChannel" xml:space="preserve">
     <value>Dafür musst du in meinem Channel sein.</value>

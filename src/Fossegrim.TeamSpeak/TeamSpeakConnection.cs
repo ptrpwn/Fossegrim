@@ -29,6 +29,8 @@ internal sealed partial class TeamSpeakConnection(ILogger<TeamSpeakConnection> l
 
 	public IAudioPlayback Audio => playback;
 
+	public TimeSpan? Ping => session?.Ping;
+
 	public async Task SendChatAsync(ChatTarget target, string text, CancellationToken cancellationToken)
 	{
 		if (session is not { } open)

@@ -36,10 +36,20 @@ public sealed record Resolution(IReadOnlyList<TrackInfo> Tracks, StreamInfo? Str
 /// <param name="Source">The <see cref="IMediaSource.Id"/> of the source that found it.</param>
 /// <param name="Link">The page of the track, from which its stream is found again.</param>
 /// <param name="Duration"><c>null</c> when it is not known, as for live streams.</param>
-public sealed record TrackInfo(string Source, string Link, string Title, TimeSpan? Duration);
+public sealed record TrackInfo(string Source, string Link, string Title, TimeSpan? Duration)
+{
+	/// <summary>
+	/// Who performs the track, when the source knows it already and the title does not say it. Not stored: the
+	/// <see cref="StreamInfo"/> tells it again.
+	/// </summary>
+	public string? Artist { get; init; }
+}
 
 /// <summary>Where the audio of a track can be read for a short while.</summary>
-public sealed record StreamInfo(Uri Url);
+/// <param name="Artist">
+/// See <see cref="TrackInfo.Artist"/>. Sources often learn it only here: a search or a playlist tells no more than the titles.
+/// </param>
+public sealed record StreamInfo(Uri Url, string? Artist = null);
 
 /// <summary>A media source or the audio of a track failed.</summary>
 /// <param name="message">Says why in English, for the log and the app. Users read in chat what the problem stands for.</param>

@@ -26,6 +26,9 @@ public interface IVoiceConnection
 	/// <summary>Sends what the bot plays, whether connected or not. The same for every connection.</summary>
 	IAudioPlayback Audio { get; }
 
+	/// <summary>How long the voice server took to answer last; <c>null</c> while that is not known.</summary>
+	TimeSpan? Ping { get; }
+
 	/// <summary>
 	/// Completes when the bot is on the server: in the last channel of the settings if it still can be joined, else in
 	/// their channel if it can be joined, else in the default channel. When it throws, nothing is left of the connection.

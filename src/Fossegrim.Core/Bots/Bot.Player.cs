@@ -87,8 +87,9 @@ internal sealed partial class Bot
 
 	/// <param name="current">The item the caller saw playing; <c>null</c> for none, which starts the queue.</param>
 	/// <param name="onlyOf">The requester whose items alone may be skipped; <c>null</c> for anyone's.</param>
-	public async Task<Result<PlayerView>> Skip(Guid? current, string? onlyOf) =>
-		(await Ask(new BotMessage.Skip(current, onlyOf))).Then(player => player);
+	/// <param name="count">How many items to go on by: 1 for the next one, 2 for the one after it.</param>
+	public async Task<Result<PlayerView>> Skip(Guid? current, string? onlyOf, int count = 1) =>
+		(await Ask(new BotMessage.Skip(current, onlyOf, count))).Then(player => player);
 
 	public async Task<Result<PlayerView>> Previous() => (await Ask(new BotMessage.Previous())).Then(player => player);
 
@@ -284,8 +285,11 @@ internal sealed partial class Bot
 		return state.Player;
 	}
 
-	/// <summary>Also when paused: the next item plays. When nothing plays, the queue starts.</summary>
-	private Result<PlayerView> HandleSkip(Guid? current, string? onlyOf)
+	/// <summary>
+	/// Also when paused: the next item plays, or one further on. When nothing plays, the queue starts. The items in between
+	/// count as played.
+	/// </summary>
+	private Result<PlayerView> HandleSkip(Guid? current, string? onlyOf, int count)
 	{
 		if (state.Player.Current?.Id != current)
 			return Refusal.NotCurrent;
@@ -293,8 +297,25 @@ internal sealed partial class Bot
 			return Refusal.NotOwnItem;
 		if (current is null && state.Queue.IsEmpty)
 			return Refusal.QueueEmpty;
+		if (count > 1 && state.Queue.Count < count)
+			return Refusal.ItemNotFound;
+		var between = state.Queue.Take(count - 1).ToList();
+		if (!between.TrueForAll(item => IsOf(item, onlyOf)))
+			return Refusal.NotOwnItem;
 		held = false;
-		PlayNext();
+		var (queue, played) = WithoutCurrent(state.Queue.RemoveRange(0, between.Count));
+		foreach (var item in between)
+		{
+			if (item.IsResolved)
+			{
+				(queue, played) = Passed(item, queue, played);
+				continue;
+			}
+			// Nobody can go back to it. Whatever it is resolved to later is dropped.
+			origins.Remove(item.Id);
+			playNow.Remove(item.Id);
+		}
+		Advance(queue, played);
 		return state.Player;
 	}
 
@@ -315,6 +336,8 @@ internal sealed partial class Bot
 			usedStreams.RemoveAt(0);
 		playing = source;
 		playingFrom = start.From;
+		if (stream.Stream.Result?.Artist is { } artist && artist != state.Player.Artist)
+			Change(state with { Player = state.Player with { Artist = artist } });
 		Audio.Play(source);
 	}
 
@@ -455,14 +478,17 @@ internal sealed partial class Bot
 
 	/// <summary>The playlist once the current item has played. While everything repeats, it also plays again at the end.</summary>
 	private (ImmutableList<QueueItem> Queue, ImmutableList<QueueItem> Played) WithoutCurrent(ImmutableList<QueueItem> queue,
-		bool repeats = true)
+		bool repeats = true) =>
+		state.Player.Current is { } current ? Passed(current, queue, state.Played, repeats) : (queue, state.Played);
+
+	/// <summary>The playlist once this item, which is not in the queue any more, counts as played.</summary>
+	private (ImmutableList<QueueItem> Queue, ImmutableList<QueueItem> Played) Passed(QueueItem passed, ImmutableList<QueueItem> queue,
+		ImmutableList<QueueItem> played, bool repeats = true)
 	{
-		if (state.Player.Current is not { } current)
-			return (queue, state.Played);
-		var played = state.Played.RemoveAll(item => item.Id == current.Id).Add(current);
+		played = played.RemoveAll(item => item.Id == passed.Id).Add(passed);
 		if (played.Count > BotState.MaxPlayed)
 			played = played.RemoveRange(0, played.Count - BotState.MaxPlayed);
-		return (repeats && state.Player.Repeat == RepeatMode.All ? queue.Add(current) : queue, played);
+		return (repeats && state.Player.Repeat == RepeatMode.All ? queue.Add(passed) : queue, played);
 	}
 
 	/// <summary>
@@ -503,7 +529,8 @@ internal sealed partial class Bot
 		stopped = null;
 		starting = new TrackStart(item, from, early);
 		positionPublishedAt = null;
-		Change(state with { Player = state.Player with { State = PlayerState.Starting, Current = item, Position = from } });
+		var artist = state.Player.Current?.Id == item.Id ? state.Player.Artist : item.Track?.Artist;
+		Change(state with { Player = state.Player with { State = PlayerState.Starting, Current = item, Position = from, Artist = artist } });
 		_ = OpenAsync(starting);
 	}
 

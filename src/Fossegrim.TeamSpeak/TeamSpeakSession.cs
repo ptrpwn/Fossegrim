@@ -61,6 +61,9 @@ internal sealed class TeamSpeakSession
 		};
 	}
 
+	/// <inheritdoc cref="IVoiceConnection.Ping"/>
+	public TimeSpan? Ping => client.Ping;
+
 	/// <param name="channel">The channel to join when the bot is not in the one it connected to.</param>
 	/// <param name="returnTo">The channel the data connect to, if it is not <paramref name="channel"/>.</param>
 	/// <returns>Why the bot is neither in <paramref name="returnTo"/> nor in <paramref name="channel"/>.</returns>

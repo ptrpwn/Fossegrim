@@ -32,13 +32,16 @@ internal sealed partial class ChatCommands(
 		["playnext"] = "playnext", ["addnext"] = "playnext", ["insert"] = "playnext",
 		["search"] = "search", ["find"] = "search",
 		["playlist"] = "playlist", ["list"] = "playlist", ["queue"] = "playlist", ["q"] = "playlist",
-		["next"] = "next", ["skip"] = "next", ["n"] = "next",
+		["next"] = "next", ["skip"] = "next", ["n"] = "next", ["fwd"] = "next",
+		["ffwd"] = "ffwd",
 		["previous"] = "previous", ["prev"] = "previous", ["back"] = "previous",
 		["jump"] = "jump", ["goto"] = "jump",
 		["pause"] = "pause",
 		["resume"] = "resume", ["unpause"] = "resume", ["continue"] = "resume",
 		["stop"] = "stop",
-		["np"] = "np", ["song"] = "np", ["playing"] = "np", ["nowplaying"] = "np", ["current"] = "np",
+		["np"] = "np", ["song"] = "np", ["playing"] = "np", ["nowplaying"] = "np",
+		["this"] = "this", ["current"] = "this",
+		["status"] = "status",
 		["seek"] = "seek",
 		["volume"] = "volume", ["vol"] = "volume", ["v"] = "volume",
 		["repeat"] = "repeat", ["loop"] = "repeat",
@@ -58,8 +61,12 @@ internal sealed partial class ChatCommands(
 	/// <summary>The commands, by the names the texts know them by.</summary>
 	internal static IEnumerable<string> All => Names.Values.Distinct();
 
+	// When the server started, as a timestamp of the clock.
+	private long startedAt;
+
 	public Task StartAsync(CancellationToken cancellationToken)
 	{
+		startedAt = time.GetTimestamp();
 		bots.ChatMessageReceived += OnMessage;
 		return Task.CompletedTask;
 	}
@@ -87,7 +94,8 @@ internal sealed partial class ChatCommands(
 		"search" => Search(command, argument),
 		"playlist" => Show(command, playback =>
 			new Reply(command.Origin.Answer, new ChatNotice.Playlist(playback, Number(argument) ?? 1))),
-		"next" => Next(command),
+		"next" => Next(command, Number(argument) ?? 1),
+		"ffwd" => Next(command, 2),
 		"previous" => Starts(command, bots.Previous(command.Bot, command.By), player => player.Current?.Track),
 		"jump" => Number(argument) is { } number
 			? Starts(command, bots.JumpAt(command.Bot, number, command.By), item => item.Track)
@@ -96,6 +104,14 @@ internal sealed partial class ChatCommands(
 		"resume" => Resume(command),
 		"stop" => Done(command, bots.Stop(command.Bot, command.By), new ChatNotice.Stopped()),
 		"np" => Show(command, playback => new Reply(command.Origin.Answer, new ChatNotice.Current(playback.Player))),
+		"this" => Show(command, playback => new Reply(command.Origin.Answer, new ChatNotice.CurrentTrack(playback.Player))),
+		"status" => Task.FromResult<Reply?>(bots.Status(command.Bot, command.By) switch
+		{
+			Result<BotStatus>.Ok(var status) => new Reply(command.Origin.Answer, new ChatNotice.Status(status, ServerVersion.Text,
+				time.GetElapsedTime(startedAt), status.Connection.Since is { } since ? time.GetElapsedTime(since) : null)),
+			Result<BotStatus>.Refused(var reason) => command.Refused(reason),
+			_ => null,
+		}),
 		"seek" => Seek(command, argument),
 		"volume" => Volume(command, argument),
 		"repeat" => Repeat(command, argument),
@@ -177,12 +193,18 @@ internal sealed partial class ChatCommands(
 		};
 	}
 
-	private async Task<Reply?> Next(Command command) => await bots.SkipCurrent(command.Bot, command.By) switch
+	/// <param name="count">1 for the next track, 2 for the one after it.</param>
+	private async Task<Reply?> Next(Command command, int count)
 	{
-		Result<SkippedItem>.Ok({ Item: { } skipped }) => new Reply(command.Origin.Answer, new ChatNotice.Skipped(skipped)),
-		Result<SkippedItem>.Refused(var reason) => command.Refused(reason),
-		_ => null,
-	};
+		if (count < 1)
+			return await Misused(command, "next", RequesterRole.Listener);
+		return await bots.SkipCurrent(command.Bot, command.By, count) switch
+		{
+			Result<SkippedItems>.Ok({ Items: { Count: > 0 } skipped }) => new Reply(command.Origin.Answer, new ChatNotice.Skipped(skipped)),
+			Result<SkippedItems>.Refused(var reason) => command.Refused(reason),
+			_ => null,
+		};
+	}
 
 	/// <summary><c>1:30</c> or <c>90</c> from the start; <c>+30</c> and <c>-10</c> from where it is.</summary>
 	private Task<Reply?> Seek(Command command, string argument)

@@ -117,6 +117,10 @@
     <value>Skipped: {0}.</value>
     <comment>{0} title or link</comment>
   </data>
+  <data name="SkippedMany" xml:space="preserve">
+    <value>Skipped: {0} tracks.</value>
+    <comment>{0} number of tracks</comment>
+  </data>
   <data name="Moved" xml:space="preserve">
     <value>Moved: {0} is now number {1}.</value>
     <comment>{0} title or link, {1} number in the playlist</comment>
@@ -130,6 +134,32 @@
   <data name="WentTo" xml:space="preserve">
     <value>Going on at {0}.</value>
     <comment>{0} position in the track</comment>
+  </data>
+  <data name="Status.Server" xml:space="preserve">
+    <value>Fossegrim {0}, running for {1}</value>
+    <comment>First line of !status. {0} version, {1} how long</comment>
+  </data>
+  <data name="Status.Connected" xml:space="preserve">
+    <value>Connected for {0}</value>
+    <comment>{0} how long</comment>
+  </data>
+  <data name="Status.ConnectedWithPing" xml:space="preserve">
+    <value>Connected for {0}, ping {1} ms</value>
+    <comment>{0} how long, {1} milliseconds</comment>
+  </data>
+  <data name="Status.NotInChannel" xml:space="preserve">
+    <value>Not in my own channel: I could not join it.</value>
+  </data>
+  <data name="Status.Progress" xml:space="preserve">
+    <value>{0} of {1}</value>
+    <comment>{0} position in the track, {1} duration</comment>
+  </data>
+  <data name="Status.Next" xml:space="preserve">
+    <value>Playlist: {0} more</value>
+    <comment>{0} number of items after the current one</comment>
+  </data>
+  <data name="Status.NothingNext" xml:space="preserve">
+    <value>Playlist: nothing more</value>
   </data>
   <data name="Repeat.Off" xml:space="preserve">
     <value>Repeat: off.</value>
@@ -147,9 +177,10 @@
 !playnext &lt;link or search&gt; – play it after this track
 !search &lt;words&gt; – then choose: !play 2 or !add 2
 !playlist – what comes next
-!next, !previous, !jump 3
+!next, !ffwd, !previous, !jump 3
 !pause, !resume, !stop
-!np – what is playing
+!np, !this – what is playing
+!status – how the bot is doing
 !seek 1:30, !seek +30
 !volume 40, !volume +10
 !repeat off, one or all
@@ -175,7 +206,10 @@
     <value>!playlist shows what plays and what comes next. !playlist 2 shows the second page.</value>
   </data>
   <data name="Usage.next" xml:space="preserve">
-    <value>!next plays the next track of the playlist.</value>
+    <value>!next plays the next track of the playlist. !next 3 goes on by three tracks.</value>
+  </data>
+  <data name="Usage.ffwd" xml:space="preserve">
+    <value>!ffwd skips to the track after the next one, like !next 2.</value>
   </data>
   <data name="Usage.previous" xml:space="preserve">
     <value>!previous goes back to the track before. The current one comes after it.</value>
@@ -194,6 +228,12 @@
   </data>
   <data name="Usage.np" xml:space="preserve">
     <value>!np shows what is playing, with its link.</value>
+  </data>
+  <data name="Usage.this" xml:space="preserve">
+    <value>!this shows artist, title and link of what is playing.</value>
+  </data>
+  <data name="Usage.status" xml:space="preserve">
+    <value>!status shows the connection, how long the bot has been running, what is playing and more.</value>
   </data>
   <data name="Usage.seek" xml:space="preserve">
     <value>!seek 1:30 goes to a position in the track. !seek +30 and !seek -10 go on or back by seconds.</value>
@@ -263,7 +303,7 @@
     <value>That track is not playing any more.</value>
   </data>
   <data name="Refusal.ChatControlOff" xml:space="preserve">
-    <value>The bot is controlled in the web interface only. In chat, !np, !playlist, !history and !help work.</value>
+    <value>The bot is controlled in the web interface only. In chat, !np, !this, !status, !playlist, !history and !help work.</value>
   </data>
   <data name="Refusal.NotInChannel" xml:space="preserve">
     <value>Only users in the channel of the bot may do this.</value>

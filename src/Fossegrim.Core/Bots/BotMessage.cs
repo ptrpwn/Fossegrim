@@ -75,7 +75,8 @@ internal abstract record BotMessage
 	/// plays by now.
 	/// </param>
 	/// <param name="OnlyOf">The requester whose items alone may be skipped; <c>null</c> for anyone's.</param>
-	public sealed record Skip(Guid? Current, string? OnlyOf) : Command<Result<PlayerView>>;
+	/// <param name="Count">How many items to go on by: 1 for the next one, 2 for the one after it.</param>
+	public sealed record Skip(Guid? Current, string? OnlyOf, int Count) : Command<Result<PlayerView>>;
 
 	/// <summary>Write in chat, after what the bot is writing already.</summary>
 	public sealed record Answer(ChatTarget Target, ChatNotice Notice) : BotMessage;
