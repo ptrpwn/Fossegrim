@@ -61,7 +61,13 @@ internal static partial class LoginEndpoints
 		}
 	}
 
-	private static string AddressOf(HttpContext context) => context.Connection.RemoteIpAddress?.ToString() ?? "";
+	// An IPv4 address looks like ::ffff:192.0.2.1 to a server that listens for IPv6 as well.
+	private static string AddressOf(HttpContext context) => context.Connection.RemoteIpAddress switch
+	{
+		null => "",
+		{ IsIPv4MappedToIPv6: true } mapped => mapped.MapToIPv4().ToString(),
+		var address => address.ToString(),
+	};
 
 	// In this form, so that tools such as fail2ban can read it.
 	[LoggerMessage(LogLevel.Warning, "Failed login from {Address}")]
