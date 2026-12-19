@@ -177,7 +177,7 @@ public sealed class ChatCommandTests : PlayerTest
 	}
 
 	[Fact]
-	public async Task PlaylistShowsTenItemsPerPagePrivately()
+	public async Task PlaylistShowsTenItemsPerPageInTheChannel()
 	{
 		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
@@ -187,7 +187,7 @@ public sealed class ChatCommandTests : PlayerTest
 		connection.Say("!playlist");
 
 		var answer = await connection.NextChat();
-		Assert.Equal(Alice, answer.Target);
+		Assert.Equal(Channel, answer.Target);
 		Assert.Equal(
 			string.Join('\n', [
 				"Nothing is playing.",
@@ -224,14 +224,17 @@ public sealed class ChatCommandTests : PlayerTest
 	}
 
 	[Fact]
-	public async Task EmptyQueueIsSaidPrivately()
+	public async Task PlaylistAnswersWhereItWasAsked()
 	{
+		const string empty = "The playlist is empty. Add something: !add <link or search>";
 		var (server, _) = await StartWithBot();
 		var connection = server.Voice.Connection;
 
 		connection.Say("!queue");
+		Assert.Equal(new SentChat(Channel, empty), await connection.NextChat());
 
-		Assert.Equal(new SentChat(Alice, "The playlist is empty. Add something: !add <link or search>"), await connection.NextChat());
+		connection.Say("!queue", isPrivate: true);
+		Assert.Equal(new SentChat(Alice, empty), await connection.NextChat());
 	}
 
 	[Fact]

@@ -86,7 +86,7 @@ internal sealed partial class ChatCommands(
 		"playnext" => Enqueue(command, name, argument, Placement.Next),
 		"search" => Search(command, argument),
 		"playlist" => Show(command, playback =>
-			new Reply(command.Origin.Private, new ChatNotice.Playlist(playback, Number(argument) ?? 1))),
+			new Reply(command.Origin.Answer, new ChatNotice.Playlist(playback, Number(argument) ?? 1))),
 		"next" => Next(command),
 		"previous" => Starts(command, bots.Previous(command.Bot, command.By), player => player.Current?.Track),
 		"jump" => Number(argument) is { } number
