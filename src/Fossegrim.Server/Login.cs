@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace Fossegrim.Server;
 
-/// <summary>Whoever is signed in to the web interface. There is one password, so all of them are the same to the bots.</summary>
+/// <summary>Whoever is signed in to the web interface. There is one account, so all of them are the same to the bots.</summary>
 internal static class WebUser
 {
 	public static Requester Requester { get; } = new("web", "Web", RequesterRole.Admin);

@@ -11,20 +11,24 @@ internal static class StatusEndpoint
 	public static void MapStatus(this IEndpointRouteBuilder api)
 	{
 		api.MapGet("/status", Status).AllowAnonymous();
+		api.MapGet("/server/status", Server);
 	}
 
-	private static StatusResponse Status(LoginService logins, BotService bots, ToolManager tools)
+	private static StatusResponse Status(LoginService logins)
 	{
-		var (total, connected) = bots.Count();
-		var count = new Contracts.BotCount(total, connected);
-		var found = tools.Status.ToContract();
 		try
 		{
-			return new StatusResponse(ServerVersion.Text, Health.Healthy, logins.HasPassword, count, found);
+			return new StatusResponse(Health.Healthy, logins.HasPassword);
 		}
 		catch (SqliteException)
 		{
-			return new StatusResponse(ServerVersion.Text, Health.Unhealthy, null, count, found);
+			return new StatusResponse(Health.Unhealthy, null);
 		}
+	}
+
+	private static ServerStatus Server(BotService bots, ToolManager tools)
+	{
+		var (total, connected) = bots.Count();
+		return new ServerStatus(ServerVersion.Text, new Contracts.BotCount(total, connected), tools.Status.ToContract());
 	}
 }

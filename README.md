@@ -16,7 +16,7 @@ cd fossegrim-*-linux-x64
 sudo ./install.sh
 ```
 
-It installs ffmpeg and Deno if they are missing, starts the service, and prints the address of the web interface and its password. Open `http://<your server>:5480/`, sign in, and enter the address of your TeamSpeak server. [INSTALL.md](INSTALL.md) has the details: options, HTTPS, updates, and coming from the original.
+It installs ffmpeg and Deno if they are missing, starts the service, and prints the address of the web interface with the name and password to sign in. Open `http://<your server>:5480/`, sign in, and enter the address of your TeamSpeak server. [INSTALL.md](INSTALL.md) has the details: options, HTTPS, updates, and coming from the original.
 
 ## Commands in the TeamSpeak chat
 
@@ -52,11 +52,11 @@ At first everyone in the channel of the bot may use all of them. The settings ca
 
 It shows what plays and what comes next, live. You can search, add, play, skip, go to a position, sort the playlist with the mouse or the keyboard, set the volume, and see what played before. The settings hold the bots, who may control them in chat, and the programs on the server. It works on a phone as well.
 
-There is one password for it. Keep the port inside your network, or put HTTPS in front of it: see [INSTALL.md](INSTALL.md#https-and-the-internet).
+You sign in with a name and a password. To reach it from the internet, use HTTPS: see [INSTALL.md](INSTALL.md#https-and-the-internet).
 
 ## What is different from the original
 
-- No desktop app, no pairing, no devices: the server has its own web interface with a password.
+- No desktop app, no pairing, no devices: the server has its own web interface.
 - Linux with systemd only, as one program file.
 - `!play` plays at once instead of adding to the queue; `!add` adds. New: `!playnext`, `!search`, `!previous`, `!jump`, `!move`, `!shuffle`, `!clear`, `!seek`, `!repeat`, `!history`, `!np` and the short forms.
 - What played before is kept as part of the playlist, so that going back works, also after a restart.

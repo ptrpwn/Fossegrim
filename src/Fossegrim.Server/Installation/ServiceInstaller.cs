@@ -41,6 +41,7 @@ internal sealed class ServiceInstaller(
 
 		console.WriteLine("Fossegrim runs as a service now and starts with the system.");
 		console.WriteLine($"Web interface: {address.Url()}");
+		console.WriteLine($"Name:          {logins.Name}");
 		console.WriteLine(logins.HasPassword
 			? "The password is the same as before. A new one: sudo fossegrim-server set-password"
 			: $"Password:      {logins.SetRandomPassword()}   It is shown only this once; change it in the settings.");

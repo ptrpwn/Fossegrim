@@ -1,13 +1,13 @@
 namespace Fossegrim.Core.Logins;
 
-/// <summary>Port: keeps the password of the web interface and who is signed in with it. Nothing is kept in clear text.</summary>
+/// <summary>Port: keeps the account of the web interface and who is signed in with it. No secret is kept in clear text.</summary>
 public interface ILoginStore
 {
-	/// <summary>The hash of the password; <c>null</c> while none is set.</summary>
-	string? LoadPasswordHash();
+	/// <summary><c>null</c> while no password is set.</summary>
+	Account? LoadAccount();
 
-	/// <summary>Replaces the password and ends all logins, all or nothing.</summary>
-	void SavePassword(string passwordHash);
+	/// <summary>Replaces the account and ends all logins, all or nothing.</summary>
+	void Save(Account account);
 
 	void Add(string tokenHash, DateTimeOffset now);
 
@@ -20,3 +20,7 @@ public interface ILoginStore
 
 	void RemoveUnusedSince(DateTimeOffset time);
 }
+
+/// <summary>Who may sign in. There is one account.</summary>
+/// <param name="PasswordHash">Made by <see cref="Logins.PasswordHash"/>.</param>
+public sealed record Account(string Name, string PasswordHash);

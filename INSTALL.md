@@ -18,6 +18,7 @@ At the end it prints something like this:
 ```text
 Fossegrim runs as a service now and starts with the system.
 Web interface: http://musicbox:5480/
+Name:          admin
 Password:      7hwt-rfs7-t5mu-gvnd   It is shown only this once; change it in the settings.
 ```
 
@@ -49,9 +50,11 @@ The firewall has to allow the port, for example with `sudo ufw allow 5480/tcp`.
 
 ## HTTPS and the internet
 
-Without HTTPS the password and everything else goes through the network as it is. That is fine at home. Do not open port 5480 to the internet like that.
+Without HTTPS the password and everything else goes through the network as it is. That is fine at home. Do not open the port to the internet like that.
 
-From outside, a VPN is the simplest way. Otherwise use a reverse proxy with a real certificate, and let the server listen on the machine itself only:
+**With a certificate of its own.** `sudo ./install.sh --https` is all it takes, and works without a domain. Nobody vouches for this certificate, so every browser warns once before it opens the page. Then forward a port of the router to port 5480 of the server.
+
+**With a domain.** A reverse proxy gets a real certificate, and no browser warns. Let the server listen on the machine itself only:
 
 ```bash
 sudo ./install.sh --listen 127.0.0.1:5480
@@ -65,7 +68,11 @@ music.example.com {
 }
 ```
 
-`--https` needs no proxy, but browsers warn about the certificate once, because nobody vouches for it.
+The proxy has to run on the same machine and to send `X-Forwarded-For` and `X-Forwarded-Proto`, as Caddy does. Then wrong passwords count for each visitor, not for all together.
+
+**With a VPN** such as WireGuard, nothing but the VPN is open to the internet.
+
+After five failed attempts an address has to wait a minute. The log names it, for tools such as fail2ban: `Failed login from 203.0.113.5`. Choose a long password, or keep the random one.
 
 ## Every day
 

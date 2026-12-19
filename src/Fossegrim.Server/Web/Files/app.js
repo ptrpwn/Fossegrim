@@ -27,7 +27,6 @@ const path = rest => `/bots/${shown}${rest}`;
 // Signing in
 
 async function start() {
-	status = await get("/status").catch(() => null);
 	const signedIn = await get("/bots").catch(problem => {
 		if (problem.status !== 401)
 			say(problem.message, true);
@@ -39,23 +38,25 @@ async function start() {
 		showLogin();
 }
 
-function showLogin() {
+async function showLogin() {
 	events?.stop();
 	events = null;
 	$("app").hidden = true;
 	$("login").hidden = false;
-	$("login-problem").textContent = status?.passwordSet === false
-		? "No password is set yet. Run this on the server: sudo fossegrim-server set-password" : "";
+	$("login-problem").textContent = "";
 	document.title = "Fossegrim";
 	loginFall.show(0.62, true);
-	$("login-password").focus();
+	$("login-name").focus();
+	const { passwordSet } = await get("/status").catch(() => ({}));
+	if (passwordSet === false)
+		$("login-problem").textContent = "No password is set yet. Run this on the server: sudo fossegrim-server set-password";
 }
 
 $("login-form").addEventListener("submit", async event => {
 	event.preventDefault();
 	const field = $("login-password");
 	try {
-		await post("/login", { password: field.value });
+		await post("/login", { name: $("login-name").value, password: field.value });
 		field.value = "";
 		loginFall.show(0, false);
 		enter();
@@ -140,7 +141,7 @@ function update(change, parts) {
 }
 
 async function loadStatus() {
-	status = await get("/status").catch(() => status);
+	status = await get("/server/status").catch(() => status);
 	renderNotices();
 	const isChecking = Object.values(status?.tools ?? {}).some(tool => tool.state === "checking");
 	if (isChecking)

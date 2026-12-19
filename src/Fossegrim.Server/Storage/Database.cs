@@ -131,9 +131,10 @@ internal sealed class Database(DataDirectory directory)
 		DROP TABLE pairing_codes;
 		DROP TABLE server_state;
 		ALTER TABLE server_settings DROP COLUMN network_access;
-		CREATE TABLE web_password (
+		CREATE TABLE web_account (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
-			hash TEXT NOT NULL
+			name TEXT NOT NULL,
+			password_hash TEXT NOT NULL
 		) STRICT;
 		CREATE TABLE logins (
 			token_hash TEXT PRIMARY KEY,

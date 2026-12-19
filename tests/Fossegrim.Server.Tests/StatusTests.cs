@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using Fossegrim.Contracts;
 
 namespace Fossegrim.Server.Tests;
@@ -8,14 +7,15 @@ public sealed class StatusTests : ServerTest
 {
 	private static readonly object Settings = new { serverAddress = "ts.example.net", nickname = "Music" };
 
+	/// <summary>Anyone can ask, also from the internet.</summary>
 	[Fact]
-	public async Task FreshServerIsHealthyWithoutBots()
+	public async Task StrangersLearnOnlyWhetherTheyCanSignIn()
 	{
 		using var client = StartServer().CreateClient();
 
-		Assert.Equal(
-			"""{"health":"healthy","passwordSet":true,"bots":{"total":0,"connected":0}}""",
-			await StatusWithoutVersion(client));
+		Assert.Equal("""{"health":"healthy","passwordSet":true}""", await client.GetStringAsync("/api/v1/status", TestContext.Current.CancellationToken));
+		using var more = await client.GetAsync("/api/v1/server/status", TestContext.Current.CancellationToken);
+		Assert.Equal(HttpStatusCode.Unauthorized, more.StatusCode);
 	}
 
 	[Fact]
@@ -23,6 +23,7 @@ public sealed class StatusTests : ServerTest
 	{
 		var server = StartServer();
 		using var owner = server.CreateSignedInClient();
+		Assert.Equal(new BotCount(0, 0), (await server.Status()).Bots);
 		var first = await BotClient.Create(server, owner, Settings);
 		await BotClient.Create(server, owner, Settings);
 
@@ -30,34 +31,18 @@ public sealed class StatusTests : ServerTest
 		(await server.Voice.Connections[0].NextAttempt()).Succeed();
 		await first.Reaches(ConnectionState.Connected);
 
-		using var anonymous = server.CreateClient();
-		Assert.Equal(
-			"""{"health":"healthy","passwordSet":true,"bots":{"total":2,"connected":1}}""",
-			await StatusWithoutVersion(anonymous));
+		var status = await server.Status();
+		Assert.Equal(new BotCount(2, 1), status.Bots);
+		Assert.Equal(ServerVersion.Text, status.Version);
 	}
 
 	[Fact]
 	public async Task LostDatabaseMakesTheServerUnhealthy()
 	{
-		var server = StartServer();
-		using var client = server.CreateClient();
+		using var client = StartServer().CreateClient();
 
 		File.Delete(Path.Combine(DataDirectory, "fossegrim.db"));
 
-		Assert.Equal(
-			"""{"health":"unhealthy","passwordSet":null,"bots":{"total":0,"connected":0}}""",
-			await StatusWithoutVersion(client));
-	}
-
-	private static async Task<string> StatusWithoutVersion(HttpClient client)
-	{
-		using var response = await client.GetAsync("/api/v1/status", TestContext.Current.CancellationToken);
-		Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-		var status = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(await response.Text())!;
-		Assert.NotEmpty(status["version"].GetString()!);
-		status.Remove("version");
-		// The tools are checked in the background; ToolTests show them.
-		Assert.True(status.Remove("tools"));
-		return JsonSerializer.Serialize(status);
+		Assert.Equal("""{"health":"unhealthy","passwordSet":null}""", await client.GetStringAsync("/api/v1/status", TestContext.Current.CancellationToken));
 	}
 }

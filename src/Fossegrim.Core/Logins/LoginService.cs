@@ -5,10 +5,15 @@ using System.Text;
 namespace Fossegrim.Core.Logins;
 
 /// <summary>
-/// Use cases: sign in to the web interface with its one password, and change it. Whoever is signed in may do everything.
+/// Use cases: sign in to the web interface with the name and the password of its one account, and change them. Whoever is
+/// signed in may do everything.
 /// </summary>
 public sealed class LoginService(ILoginStore store, TimeProvider time)
 {
+	/// <summary>The name until someone changes it.</summary>
+	public const string FirstName = "admin";
+
+	public const int MaxNameLength = 64;
 	public const int MinPasswordLength = 8;
 	public const int MaxPasswordLength = 256;
 
@@ -24,19 +29,23 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 
 	private readonly Lock gate = new();
 
-	// The wrong passwords within the last window, oldest first. Guarded by the gate. The times are monotonic, so that
+	// The failed attempts within the last window, oldest first. Guarded by the gate. The times are monotonic, so that
 	// setting the system clock does not change the pause.
 	private readonly Queue<(string Address, long At)> failures = new();
 
-	public bool HasPassword => store.LoadPasswordHash() is not null;
+	public bool HasPassword => store.LoadAccount() is not null;
+
+	public string Name => store.LoadAccount()?.Name ?? FirstName;
 
 	/// <summary>One password is looked at after the other, which also keeps guessing from using up the processor.</summary>
 	/// <param name="address">Where the request comes from; only used to tell who guesses.</param>
-	public SignInResult SignIn(string password, string address)
+	public SignInResult SignIn(string name, string password, string address)
 	{
 		lock (gate)
 		{
-			if (Check(password, address) is { } failed)
+			if (store.LoadAccount() is not { } account)
+				return new SignInResult.NoPassword();
+			if (Check(account, name, password, address) is { } failed)
 				return failed;
 			var now = time.GetUtcNow();
 			var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
@@ -60,14 +69,24 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 
 	public void SignOut(string token) => store.Remove(HashOf(token));
 
-	/// <summary>Changes the password for someone who knows the old one. All logins end; the answer is a new one.</summary>
-	public SignInResult ChangePassword(string current, string changed, string address)
+	/// <summary>Changes the account for someone who knows its password. All logins end; the answer is a new one.</summary>
+	/// <param name="name">The new name; <c>null</c> to keep the old one.</param>
+	/// <param name="password">The new password; <c>null</c> to keep the old one.</param>
+	public SignInResult ChangeAccount(string current, string? name, string? password, string address)
 	{
 		lock (gate)
 		{
-			if (Check(current, address) is { } failed)
+			if (store.LoadAccount() is not { } account)
+				return new SignInResult.NoPassword();
+			if (Check(account, account.Name, current, address) is { } failed)
 				return failed;
-			return SetPassword(changed) ? SignIn(changed, address) : new SignInResult.InvalidPassword();
+			name = name is null ? account.Name : name.Trim();
+			if (name.Length is 0 or > MaxNameLength || name.Any(char.IsControl))
+				return new SignInResult.InvalidName();
+			if (password is not null && !IsAllowed(password))
+				return new SignInResult.InvalidPassword();
+			store.Save(new Account(name, password is null ? account.PasswordHash : PasswordHash.Of(password)));
+			return SignIn(name, password ?? current, address);
 		}
 	}
 
@@ -75,9 +94,9 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 	/// <returns>Whether the password has an allowed length; otherwise nothing changes.</returns>
 	public bool SetPassword(string password)
 	{
-		if (password.Length is < MinPasswordLength or > MaxPasswordLength)
+		if (!IsAllowed(password))
 			return false;
-		store.SavePassword(PasswordHash.Of(password));
+		store.Save(new Account(Name, PasswordHash.Of(password)));
 		return true;
 	}
 
@@ -91,17 +110,19 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 		return password;
 	}
 
-	/// <returns>Why the password does not count; <c>null</c> when it is right.</returns>
-	private SignInResult? Check(string password, string address)
+	private static bool IsAllowed(string password) => password.Length is >= MinPasswordLength and <= MaxPasswordLength;
+
+	/// <returns>Why this does not count; <c>null</c> when both are right.</returns>
+	private SignInResult? Check(Account account, string name, string password, string address)
 	{
-		if (store.LoadPasswordHash() is not { } stored)
-			return new SignInResult.NoPassword();
 		if (PauseLeft(address) is { } pause)
 			return new SignInResult.Paused(pause);
-		if (password.Length <= MaxPasswordLength && PasswordHash.Matches(password, stored))
+		// The password is looked at in any case: a quick answer would tell that the name is wrong.
+		var isPassword = password.Length <= MaxPasswordLength && PasswordHash.Matches(password, account.PasswordHash);
+		if (isPassword && string.Equals(name.Trim(), account.Name, StringComparison.OrdinalIgnoreCase))
 			return null;
 		failures.Enqueue((address, time.GetTimestamp()));
-		return new SignInResult.WrongPassword();
+		return new SignInResult.Wrong();
 	}
 
 	private TimeSpan? PauseLeft(string address)
@@ -126,13 +147,17 @@ public abstract record SignInResult
 	/// <param name="Token">Stands for the login. Only this once is it known in clear text.</param>
 	public sealed record SignedIn(string Token) : SignInResult;
 
-	public sealed record WrongPassword : SignInResult;
+	/// <summary>The name or the password is wrong; which of them is not told.</summary>
+	public sealed record Wrong : SignInResult;
 
-	/// <summary>Too many wrong passwords in a short time. The password was not looked at.</summary>
+	/// <summary>Too many failed attempts in a short time. This one was not looked at.</summary>
 	public sealed record Paused(TimeSpan RetryAfter) : SignInResult;
 
 	/// <summary>Nobody has set a password yet, so nobody can sign in.</summary>
 	public sealed record NoPassword : SignInResult;
+
+	/// <summary>The new name is empty, too long or has characters that cannot be typed. Nothing was changed.</summary>
+	public sealed record InvalidName : SignInResult;
 
 	/// <summary>The new password is too short or too long. Nothing was changed.</summary>
 	public sealed record InvalidPassword : SignInResult;

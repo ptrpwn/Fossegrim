@@ -4,7 +4,7 @@ using Fossegrim.Core.Logins;
 
 namespace Fossegrim.Server.Tests;
 
-/// <summary>The password of the web interface, and the logins it gives.</summary>
+/// <summary>The account of the web interface, and the logins it gives.</summary>
 public sealed class LoginTests : ServerTest
 {
 	private const string Password = "correct horse battery";
@@ -73,6 +73,33 @@ public sealed class LoginTests : ServerTest
 		Assert.Equal(HttpStatusCode.Unauthorized, await Bots(client));
 	}
 
+	[Theory]
+	[InlineData(null, HttpStatusCode.Forbidden)]
+	[InlineData("", HttpStatusCode.Forbidden)]
+	[InlineData("root", HttpStatusCode.Forbidden)]
+	[InlineData("admin", HttpStatusCode.NoContent)]
+	// As a phone writes it.
+	[InlineData("Admin ", HttpStatusCode.NoContent)]
+	public async Task NameHasToBeRightToo(string? name, HttpStatusCode expected)
+	{
+		using var client = StartWithPassword().CreatePageClient();
+
+		using var response = await InMemoryServer.SignIn(client, Password, name);
+
+		Assert.Equal(expected, response.StatusCode);
+	}
+
+	[Fact]
+	public async Task WrongNameAndWrongPasswordGetTheSameAnswer()
+	{
+		using var client = StartWithPassword().CreatePageClient();
+
+		using var wrongName = await InMemoryServer.SignIn(client, Password, "root");
+		using var wrongPassword = await InMemoryServer.SignIn(client, "wrong");
+
+		Assert.Equal(await wrongPassword.Text(), await wrongName.Text());
+	}
+
 	[Fact]
 	public async Task GuessingIsPausedForAMinute()
 	{
@@ -108,14 +135,14 @@ public sealed class LoginTests : ServerTest
 	}
 
 	[Fact]
-	public async Task ChangedPasswordEndsAllOtherLogins()
+	public async Task ChangedAccountEndsAllOtherLogins()
 	{
 		var server = StartWithPassword();
 		using var other = server.CreateSignedInClient();
 		using var client = server.CreatePageClient();
 		(await InMemoryServer.SignIn(client, Password)).Dispose();
 
-		using (var changed = await client.Put("/api/v1/password", new { current = Password, @new = "another password" }))
+		using (var changed = await client.Put("/api/v1/account", new { currentPassword = Password, password = "another password" }))
 			Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
 
 		Assert.Equal(HttpStatusCode.OK, await Bots(client));
@@ -124,15 +151,36 @@ public sealed class LoginTests : ServerTest
 		Assert.Equal(HttpStatusCode.Forbidden, old.StatusCode);
 	}
 
+	[Fact]
+	public async Task NameCanBeChangedWithoutThePassword()
+	{
+		var server = StartWithPassword();
+		using var client = server.CreateSignedInClient();
+		Assert.Equal("admin", (await client.Get<Contracts.AccountResponse>("/api/v1/account")).Name);
+
+		using (var changed = await client.Put("/api/v1/account", new { currentPassword = Password, name = " Bragi " }))
+			Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+
+		using var before = await InMemoryServer.SignIn(server.CreatePageClient(), Password);
+		Assert.Equal(HttpStatusCode.Forbidden, before.StatusCode);
+		using var now = await InMemoryServer.SignIn(server.CreatePageClient(), Password, "Bragi");
+		Assert.Equal(HttpStatusCode.NoContent, now.StatusCode);
+		// Whoever sets a new password on the server keeps the name.
+		server.SetPassword("another password");
+		using var later = await InMemoryServer.SignIn(server.CreatePageClient(), "another password", "bragi");
+		Assert.Equal(HttpStatusCode.NoContent, later.StatusCode);
+	}
+
 	[Theory]
-	[InlineData("wrong", "another password", HttpStatusCode.Forbidden)]
-	[InlineData(Password, "1234567", HttpStatusCode.BadRequest)]
-	public async Task PasswordStaysWhenItCannotBeChanged(string current, string changed, HttpStatusCode expected)
+	[InlineData("wrong", "bragi", "another password", HttpStatusCode.Forbidden)]
+	[InlineData(Password, "bragi", "1234567", HttpStatusCode.BadRequest)]
+	[InlineData(Password, " ", "another password", HttpStatusCode.BadRequest)]
+	public async Task AccountStaysWhenItCannotBeChanged(string current, string name, string changed, HttpStatusCode expected)
 	{
 		var server = StartWithPassword();
 		using var client = server.CreateSignedInClient();
 
-		using var response = await client.Put("/api/v1/password", new { current, @new = changed });
+		using var response = await client.Put("/api/v1/account", new { currentPassword = current, name, password = changed });
 
 		Assert.Equal(expected, response.StatusCode);
 		using var signIn = await InMemoryServer.SignIn(server.CreatePageClient(), Password);

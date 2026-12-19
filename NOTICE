@@ -15,7 +15,7 @@ This version is in turn a modification of Fossegrim by CherryB3rry and the
 Fossegrim contributors (https://github.com/CherryB3rry/Fossegrim), started in
 December 2026 from commit 32f93608. It is not the original. It removes the
 desktop app, the pairing of devices and the support for Windows and macOS, and
-adds a web interface, a login with a password, further chat commands and a way
+adds a web interface, a login with a name and a password, further chat commands and a way
 back in the playlist. These modifications are licensed under the OSL-3.0 too.
 
 Copyright, license and attribution notices of the original source files are

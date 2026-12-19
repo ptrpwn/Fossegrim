@@ -29,7 +29,6 @@ public sealed class ToolTests : BotTest
 
 		var status = await server.CheckedStatus();
 
-		Assert.Equal(Health.Healthy, status.Health);
 		var missing = new ToolStatus(ToolState.Missing, null);
 		Assert.Equal(new ToolsStatus(missing, missing, missing), status.Tools);
 	}
@@ -38,10 +37,10 @@ public sealed class ToolTests : BotTest
 	public async Task StatusShowsTheToolsWithoutTheirPaths()
 	{
 		var server = StartServer();
-		using var client = server.CreateClient();
+		using var client = server.CreateSignedInClient();
 		await server.CheckedStatus();
 
-		using var response = await client.GetAsync("/api/v1/status", TestContext.Current.CancellationToken);
+		using var response = await client.GetAsync("/api/v1/server/status", TestContext.Current.CancellationToken);
 		using var status = JsonDocument.Parse(await response.Text());
 
 		Assert.Equal(
@@ -260,7 +259,7 @@ public sealed class ToolTests : BotTest
 	private static string Recorded(string name) =>
 		File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Recorded", name));
 
-	private static Task Until(InMemoryServer server, Func<StatusResponse, bool> condition) =>
+	private static Task Until(InMemoryServer server, Func<ServerStatus, bool> condition) =>
 		Eventually.Until(server.Status, condition);
 
 	private static async Task<string> YtDlpSettings(HttpClient client)

@@ -19,6 +19,7 @@ using Fossegrim.Server.Web;
 using Fossegrim.TeamSpeak;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
@@ -29,6 +30,9 @@ namespace Fossegrim.Server;
 /// <summary>Composition root: the one place where all parts are created and wired together.</summary>
 internal static partial class ServerProgram
 {
+	/// <summary>Far more than any request of the pages. Also anyone who is not signed in can send some.</summary>
+	private const int MaxRequestBytes = 256 * 1024;
+
 	/// <param name="replaceServices">Lets tests replace what is outside of the server.</param>
 	public static async Task<int> RunAsync(string[] args, ConsoleInput input, TextWriter output, TextWriter error,
 		Action<IServiceCollection>? replaceServices = null)
@@ -149,6 +153,11 @@ internal static partial class ServerProgram
 		replaceServices?.Invoke(services);
 
 		var app = builder.Build();
+		// A reverse proxy on this machine tells who asks, and whether over HTTPS. Nobody else is believed.
+		app.UseForwardedHeaders(new ForwardedHeadersOptions
+		{
+			ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+		});
 		app.UseRequestLogging();
 		app.UseSecurityHeaders();
 		UseProblemDetails(app);
@@ -191,7 +200,11 @@ internal static partial class ServerProgram
 	{
 		webHost.PreferHostingUrls(false);
 		// Replaces the endpoints from the "Kestrel" section of the configuration.
-		webHost.ConfigureKestrel(kestrel => kestrel.Configure());
+		webHost.ConfigureKestrel(kestrel =>
+		{
+			kestrel.Configure();
+			kestrel.Limits.MaxRequestBodySize = MaxRequestBytes;
+		});
 	}
 
 	private static void Listen(WebApplication app)

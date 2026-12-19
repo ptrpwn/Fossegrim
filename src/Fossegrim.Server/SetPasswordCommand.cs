@@ -14,6 +14,7 @@ internal sealed class SetPasswordCommand(LoginService logins, Database database,
 		var password = input.ReadSecret();
 		if (password.Length == 0)
 		{
+			output.WriteLine($"Name:     {logins.Name}");
 			output.WriteLine($"Password: {logins.SetRandomPassword()}");
 			return;
 		}
@@ -26,6 +27,6 @@ internal sealed class SetPasswordCommand(LoginService logins, Database database,
 		if (!logins.SetPassword(password))
 			throw new CommandException(
 				$"The password must have {LoginService.MinPasswordLength} to {LoginService.MaxPasswordLength} characters.");
-		output.WriteLine("The password is set. Everyone has to sign in again.");
+		output.WriteLine($"The password of {logins.Name} is set. Everyone has to sign in again.");
 	}
 }

@@ -76,7 +76,7 @@ export function settingsView(bot, status, { added, statusChanged, signedOut }) {
 		]);
 		view.replaceChildren(
 			botSection(bot, own, added), chatSection(bot, roles), generalSection(general),
-			toolsSection(general.ytDlp, status, statusChanged), passwordSection(signedOut), aboutSection(status));
+			toolsSection(general.ytDlp, status, statusChanged), accountSection(signedOut), aboutSection(status));
 	});
 	return view;
 }
@@ -214,17 +214,22 @@ function toolsSection(ytDlp, status, statusChanged) {
 		h("button", { class: "primary" }, "Save and check again")));
 }
 
-function passwordSection(signedOut) {
+function accountSection(signedOut) {
+	const name = h("input", { name: "name", autocomplete: "username", autocapitalize: "none", spellcheck: "false", maxlength: 64, required: true });
+	get("/account").then(account => { name.value = account.name; }, () => {});
 	return h("section", {},
-		h("h2", {}, "Password of this page"),
-		form({}, async (fields, target) => {
-			await put("/password", { current: fields.current.value, new: fields.new.value });
-			target.reset();
-			say("The password is changed. All other browsers have to sign in again.");
+		h("h2", {}, "Signing in to this page"),
+		form({}, async fields => {
+			await put("/account", {
+				currentPassword: fields.current.value, name: fields.name.value, password: fields.password.value || null,
+			});
+			fields.current.value = fields.password.value = "";
+			say("Saved. All other browsers have to sign in again.");
 		},
+		field("Name", name),
+		field("New password", h("input", { name: "password", type: "password", autocomplete: "new-password", minlength: 8 }), "At least 8 characters. Empty keeps the old one."),
 		field("Password now", h("input", { name: "current", type: "password", autocomplete: "current-password", required: true })),
-		field("New password", h("input", { name: "new", type: "password", autocomplete: "new-password", minlength: 8, required: true }), "At least 8 characters."),
-		h("div", { class: "actions" }, h("button", { class: "primary" }, "Change password"),
+		h("div", { class: "actions" }, h("button", { class: "primary" }, "Save"),
 			h("button", { type: "button", onclick: () => attempt(async () => { await post("/logout"); signedOut(); }) }, "Sign out"))));
 }
 

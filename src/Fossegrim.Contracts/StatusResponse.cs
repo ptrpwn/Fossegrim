@@ -2,10 +2,13 @@ using System.Text.Json.Serialization;
 
 namespace Fossegrim.Contracts;
 
-/// <summary>Answer of <c>GET /api/v1/status</c>. Readable without signing in, so it contains no secrets.</summary>
+/// <summary>Answer of <c>GET /api/v1/status</c>. Anyone can read it without signing in, so it says no more than needed.</summary>
 /// <param name="PasswordSet">Whether anyone can sign in yet; <c>null</c> when the server cannot tell, because it is unhealthy.</param>
+public sealed record StatusResponse(Health Health, bool? PasswordSet);
+
+/// <summary>Answer of <c>GET /api/v1/server/status</c>.</summary>
 /// <param name="Tools">The external programs. The server runs without them, but cannot play anything.</param>
-public sealed record StatusResponse(string Version, Health Health, bool? PasswordSet, BotCount Bots, ToolsStatus Tools);
+public sealed record ServerStatus(string Version, BotCount Bots, ToolsStatus Tools);
 
 [JsonConverter(typeof(JsonStringEnumConverter<Health>))]
 public enum Health

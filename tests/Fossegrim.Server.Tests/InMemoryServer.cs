@@ -83,16 +83,16 @@ internal sealed class InMemoryServer(string dataDirectory, FakeTimeProvider cloc
 	/// <summary>Sets the password of the web interface, as set-password does.</summary>
 	public void SetPassword(string password) => Assert.True(Services.GetRequiredService<LoginService>().SetPassword(password));
 
-	public static Task<HttpResponseMessage> SignIn(HttpClient client, string? password) =>
-		client.PostAsJsonAsync("/api/v1/login", new { password }, TestContext.Current.CancellationToken);
+	public static Task<HttpResponseMessage> SignIn(HttpClient client, string? password, string? name = LoginService.FirstName) =>
+		client.PostAsJsonAsync("/api/v1/login", new { name, password }, TestContext.Current.CancellationToken);
 
 	/// <summary>The status once the first check of the tools has ended.</summary>
-	public Task<StatusResponse> CheckedStatus() => Eventually.Until(Status, status => status.Tools.YtDlp.State != ToolState.Checking);
+	public Task<ServerStatus> CheckedStatus() => Eventually.Until(Status, status => status.Tools.YtDlp.State != ToolState.Checking);
 
-	public async Task<StatusResponse> Status()
+	public async Task<ServerStatus> Status()
 	{
-		using var client = CreateClient();
-		var status = await client.GetFromJsonAsync<StatusResponse>("/api/v1/status", TestContext.Current.CancellationToken);
+		using var client = CreateSignedInClient();
+		var status = await client.GetFromJsonAsync<ServerStatus>("/api/v1/server/status", TestContext.Current.CancellationToken);
 		return status!;
 	}
 

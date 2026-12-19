@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Security;
+using Fossegrim.Core.Logins;
+using Fossegrim.Server.Web;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Fossegrim.Server.Tests;
 
@@ -67,6 +70,46 @@ public sealed class ListenTests : ServerTest
 
 		Assert.Equal(1, run.ExitCode);
 		Assert.Contains(address, run.Error);
+	}
+
+	/// <summary>Otherwise one visitor who guesses would keep all others out.</summary>
+	[Fact]
+	public async Task ProxyOnThisMachineTellsWhoGuesses()
+	{
+		await using var app = await StartOnSocket();
+		app.Services.GetRequiredService<LoginService>().SetPassword("correct horse battery");
+		for (var i = 0; i < 5; i++)
+			using (var wrong = await SignIn("203.0.113.5", "wrong"))
+				Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
+
+		using var paused = await SignIn("203.0.113.5", "correct horse battery");
+		using var other = await SignIn("203.0.113.6", "correct horse battery");
+
+		Assert.Equal(HttpStatusCode.TooManyRequests, paused.StatusCode);
+		Assert.Equal(HttpStatusCode.NoContent, other.StatusCode);
+		// The browser speaks HTTPS with the proxy, so it must not send the cookie without it.
+		Assert.Contains("secure", Assert.Single(other.Headers.GetValues("Set-Cookie")), StringComparison.OrdinalIgnoreCase);
+
+		async Task<HttpResponseMessage> SignIn(string visitor, string password)
+		{
+			using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+			client.DefaultRequestHeaders.Add(OwnPagesOnly.Header, "1");
+			client.DefaultRequestHeaders.Add("X-Forwarded-For", visitor);
+			client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+			return await InMemoryServer.SignIn(client, password);
+		}
+	}
+
+	[Fact]
+	public async Task HugeRequestsAreRefused()
+	{
+		await using var app = await StartOnSocket();
+		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+		client.DefaultRequestHeaders.Add(OwnPagesOnly.Header, "1");
+
+		using var response = await InMemoryServer.SignIn(client, new string('a', 1024 * 1024));
+
+		Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
 	}
 
 	/// <summary>The hash of the certificate that a new run of the server shows.</summary>

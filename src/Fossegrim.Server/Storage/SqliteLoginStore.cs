@@ -4,17 +4,19 @@ namespace Fossegrim.Server.Storage;
 
 internal sealed class SqliteLoginStore(Database database) : ILoginStore
 {
-	public string? LoadPasswordHash()
+	public Account? LoadAccount()
 	{
 		using var connection = database.Open();
-		return connection.SingleOrDefault("SELECT hash FROM web_password", row => row.GetString(0));
+		return connection.SingleOrDefault("SELECT name, password_hash FROM web_account",
+			row => new Account(row.GetString(0), row.GetString(1)));
 	}
 
-	public void SavePassword(string passwordHash)
+	public void Save(Account account)
 	{
 		using var connection = database.Open();
 		using var transaction = connection.BeginTransaction();
-		connection.Execute("INSERT OR REPLACE INTO web_password (id, hash) VALUES (1, $hash)", ("$hash", passwordHash));
+		connection.Execute("INSERT OR REPLACE INTO web_account (id, name, password_hash) VALUES (1, $name, $hash)",
+			("$name", account.Name), ("$hash", account.PasswordHash));
 		connection.Execute("DELETE FROM logins");
 		transaction.Commit();
 	}

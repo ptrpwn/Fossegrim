@@ -27,8 +27,10 @@ internal sealed partial class StartupMessage(
 			return Task.CompletedTask;
 		}
 		console.WriteLine($"Fossegrim runs. Open {address.Url(port)} in a browser.");
-		if (!logins.HasPassword)
-			console.WriteLine($"Password: {logins.SetRandomPassword()}   It is shown only this once.");
+		if (logins.HasPassword)
+			return Task.CompletedTask;
+		console.WriteLine($"Name:     {logins.Name}");
+		console.WriteLine($"Password: {logins.SetRandomPassword()}   It is shown only this once.");
 		return Task.CompletedTask;
 	}
 
