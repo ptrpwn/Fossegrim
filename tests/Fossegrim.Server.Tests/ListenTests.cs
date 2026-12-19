@@ -1,9 +1,13 @@
 using System.Net;
 using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Fossegrim.Core.Logins;
+using Fossegrim.Server.Networking;
 using Fossegrim.Server.Web;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Fossegrim.Server.Tests;
 
@@ -112,10 +116,74 @@ public sealed class ListenTests : ServerTest
 		Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
 	}
 
+	/// <summary>Let's Encrypt gives a new one every few weeks, and a restart would interrupt the music.</summary>
+	[Fact]
+	public async Task RenewedCertificateIsTakenOverWhileTheServerRuns()
+	{
+		var first = WriteCertificate("music.example.net");
+		using var output = new StringWriter();
+		await using var app = await StartOnSocket(GivenCertificateOptions, output, withClock: true);
+		Assert.Contains("Open https://music.example.net:", output.ToString());
+		Assert.Equal(first, await CertificateOf(app));
+
+		var renewed = WriteCertificate("music.example.net");
+		Assert.Equal(first, await CertificateOf(app));
+		Clock.Advance(GivenCertificate.CheckInterval);
+		Assert.Equal(renewed, await CertificateOf(app));
+
+		// As when only one of the two files has been copied yet.
+		File.WriteAllText(KeyFile, ECDsa.Create(ECCurve.NamedCurves.nistP256).ExportPkcs8PrivateKeyPem());
+		Clock.Advance(GivenCertificate.CheckInterval);
+		Assert.Equal(renewed, await CertificateOf(app));
+	}
+
+	[Fact]
+	public async Task CertificateThatCannotBeUsedIsRefusedOnStart()
+	{
+		WriteCertificate("music.example.net");
+		File.WriteAllText(KeyFile, "nothing");
+
+		var unusable = await CommandRun.Start(["--data-dir", DataDirectory, "--listen", "127.0.0.1:0",
+			"--certificate", CertificateFile, "--certificate-key", KeyFile], Clock);
+		var withoutKey = await CommandRun.Start(["--data-dir", DataDirectory, "--certificate", CertificateFile], Clock);
+
+		Assert.Equal((1, 1), (unusable.ExitCode, withoutKey.ExitCode));
+		Assert.Contains(CertificateFile, unusable.Error);
+		Assert.Contains("--certificate-key", withoutKey.Error);
+	}
+
+	private string CertificateFile => Path.Combine(DataDirectory, "fullchain.pem");
+
+	private string KeyFile => Path.Combine(DataDirectory, "privkey.pem");
+
+	private string[] GivenCertificateOptions =>
+		[$"--Fossegrim:Certificate={CertificateFile}", $"--Fossegrim:CertificateKey={KeyFile}"];
+
+	/// <returns>The hash of the new certificate.</returns>
+	private string WriteCertificate(string name)
+	{
+		using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+		var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
+		var names = new SubjectAlternativeNameBuilder();
+		names.AddDnsName(name);
+		request.CertificateExtensions.Add(names.Build());
+		using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(90));
+		Directory.CreateDirectory(DataDirectory);
+		File.WriteAllText(CertificateFile, certificate.ExportCertificatePem());
+		File.WriteAllText(KeyFile, key.ExportPkcs8PrivateKeyPem());
+		return certificate.GetCertHashString();
+	}
+
 	/// <summary>The hash of the certificate that a new run of the server shows.</summary>
 	private async Task<string> CertificateOfARun()
 	{
 		await using var app = await StartOnSocket("--Fossegrim:Https=true");
+		return await CertificateOf(app);
+	}
+
+	/// <summary>The hash of the certificate that the server shows on a new connection.</summary>
+	private static async Task<string> CertificateOf(WebApplication app)
+	{
 		var hash = "";
 		using var handler = new SocketsHttpHandler
 		{
@@ -136,10 +204,15 @@ public sealed class ListenTests : ServerTest
 
 	private Task<WebApplication> StartOnSocket(params string[] args) => StartOnSocket(args, TextWriter.Null);
 
-	private async Task<WebApplication> StartOnSocket(string[] args, TextWriter output)
+	private async Task<WebApplication> StartOnSocket(string[] args, TextWriter output, bool withClock = false)
 	{
 		var app = ServerProgram.CreateApp(
-			[$"--Fossegrim:DataDir={DataDirectory}", "--Fossegrim:Listen=127.0.0.1:0", .. args], output);
+			[$"--Fossegrim:DataDir={DataDirectory}", "--Fossegrim:Listen=127.0.0.1:0", .. args], output,
+			services =>
+			{
+				if (withClock)
+					services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
+			});
 		ServerProgram.Prepare(app);
 		await app.StartAsync(TestContext.Current.CancellationToken);
 		return app;

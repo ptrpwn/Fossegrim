@@ -47,6 +47,16 @@ public sealed class SystemdUnitTests
 		Assert.DoesNotContain(unit, line => line.StartsWith("AmbientCapabilities=", StringComparison.Ordinal));
 	}
 
+	[Fact]
+	public void GivenCertificateIsPassedOn()
+	{
+		var unit = SystemdUnit.Text(new ServiceDefinition("/opt/fossegrim/fossegrim-server", new ServerOptions(
+			"/var/lib/fossegrim", IPEndPoint.Parse("0.0.0.0:8443"), Https: true, new CertificateFiles("/etc/fossegrim/fullchain.pem", "/etc/fossegrim/privkey.pem"))));
+
+		Assert.Contains("ExecStart=/opt/fossegrim/fossegrim-server --data-dir /var/lib/fossegrim --listen 0.0.0.0:8443 "
+			+ "--certificate /etc/fossegrim/fullchain.pem --certificate-key /etc/fossegrim/privkey.pem\n", unit);
+	}
+
 	private static string[] Unit(string dataDirectory, string? listen = null) =>
 		SystemdUnit.Text(new ServiceDefinition("/opt/fossegrim/fossegrim-server",
 			new ServerOptions(dataDirectory, listen is null ? null : IPEndPoint.Parse(listen), Https: false))).Split('\n');

@@ -42,6 +42,7 @@ They go to `install.sh` or to `install-service`, and can be changed by running i
 | --- | --- |
 | `--listen <address:port>` | Where the web interface can be reached. Default: port 5480 on all addresses. Only from the machine itself: `127.0.0.1:5480` |
 | `--https` | HTTPS with a certificate that the server makes itself |
+| `--certificate <file>`, `--certificate-key <file>` | HTTPS with this certificate, such as `fullchain.pem` and `privkey.pem` of certbot |
 | `--data-dir <path>` | Where the server keeps everything. Default: `/var/lib/fossegrim` |
 
 Running it again without options goes back to the defaults.
@@ -54,7 +55,17 @@ Without HTTPS the password and everything else goes through the network as it is
 
 **With a certificate of its own.** `sudo ./install.sh --https` is all it takes, and works without a domain. Nobody vouches for this certificate, so every browser warns once before it opens the page. Then forward a port of the router to port 5480 of the server.
 
-**With a domain.** A reverse proxy gets a real certificate, and no browser warns. Let the server listen on the machine itself only:
+**With a certificate for your domain.** No browser warns. The user `fossegrim` has to be able to read both files, so copy them to a folder for it:
+
+```bash
+sudo install -d -m 750 -g fossegrim /etc/fossegrim
+sudo install -m 640 -g fossegrim fullchain.pem privkey.pem /etc/fossegrim/
+sudo ./install.sh --listen 0.0.0.0:8443 --certificate /etc/fossegrim/fullchain.pem --certificate-key /etc/fossegrim/privkey.pem
+```
+
+(The user exists after the first installation.) A certificate of Let's Encrypt lasts three months at most. Have the two files copied again after each renewal, for example by a script in `/etc/letsencrypt/renewal-hooks/deploy/`. The server notices within a minute and needs no restart.
+
+**With a reverse proxy.** It can get a certificate itself. Let the server listen on the machine itself only:
 
 ```bash
 sudo ./install.sh --listen 127.0.0.1:5480

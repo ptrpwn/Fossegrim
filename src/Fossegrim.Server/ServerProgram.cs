@@ -1,3 +1,4 @@
+using System.Net.Security;
 using System.Net.Sockets;
 using Fossegrim.Core;
 using Fossegrim.Core.Bots;
@@ -21,6 +22,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 using LogLevel = Microsoft.Extensions.Logging.LogLevel;
@@ -143,6 +145,7 @@ internal static partial class ServerProgram
 		AddApi(services);
 		services.AddSingleton<WebAddress>();
 		services.AddSingleton<ServerCertificate>();
+		services.AddSingleton<GivenCertificate>();
 		services.AddSingleton<IMachineAddress, MachineAddress>();
 		services.AddSingleton<IBotErrorReport, BotErrorLog>();
 		services.AddHostedService<BotHost>();
@@ -211,7 +214,10 @@ internal static partial class ServerProgram
 	{
 		var options = app.Services.GetRequiredService<ServerOptions>();
 		var kestrel = app.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value;
-		if (options.Https)
+		var given = options.Certificate is null ? null : app.Services.GetRequiredService<GivenCertificate>();
+		// Tells now, and not only the first visitor, when it cannot be used.
+		_ = given?.Current;
+		if (options.Https && given is null)
 			app.Services.GetRequiredService<ServerCertificate>().CreateIfMissing();
 		if (options.Listen is { } address)
 			kestrel.Listen(address, Configure);
@@ -224,7 +230,13 @@ internal static partial class ServerProgram
 				return;
 			// No HTTP/3, which would also need the port for UDP.
 			endpoint.Protocols = HttpProtocols.Http1AndHttp2;
-			endpoint.UseHttps(app.Services.GetRequiredService<ServerCertificate>().Certificate);
+			if (given is null)
+				endpoint.UseHttps(app.Services.GetRequiredService<ServerCertificate>().Certificate);
+			else
+				endpoint.UseHttps(new TlsHandshakeCallbackOptions
+				{
+					OnConnection = _ => ValueTask.FromResult(new SslServerAuthenticationOptions { ServerCertificateContext = given.Current }),
+				});
 		}
 	}
 

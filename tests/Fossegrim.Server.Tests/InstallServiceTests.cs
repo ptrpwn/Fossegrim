@@ -66,6 +66,17 @@ public sealed class InstallServiceTests : ServerTest
 		Assert.Contains($" {string.Join(' ', options)}\n", system.Files[UnitFile]);
 	}
 
+	/// <summary>Otherwise the running service would be stopped, and the new one would not start.</summary>
+	[Fact]
+	public async Task CertificateThatCannotBeUsedIsFoundBeforeAnythingChanges()
+	{
+		var run = await Install(options: ["--certificate", "/nowhere/fullchain.pem", "--certificate-key", "/nowhere/privkey.pem"]);
+
+		Assert.Equal(1, run.ExitCode);
+		Assert.Contains("/nowhere/fullchain.pem", run.Error);
+		Assert.Empty(system.Commands);
+	}
+
 	[Fact]
 	public async Task CreatesAServiceUserAndStartsTheServiceWithAutostart()
 	{

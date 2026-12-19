@@ -31,6 +31,10 @@ internal sealed record CommandLine(ServerCommand Command, string[] Configuration
 		                          the machine). Example for this machine alone: 127.0.0.1:5480
 		  --https                 Serve the web interface with HTTPS and a certificate of its own. Browsers warn
 		                          about it once, because nobody vouches for it
+		  --certificate <file>    Serve it with HTTPS and this certificate, for example fullchain.pem of certbot. A
+		                          renewed one is taken over without a restart
+		  --certificate-key <file>
+		                          The private key of that certificate, for example privkey.pem
 		  --version               Show the version
 		  --help                  Show this text
 
@@ -107,6 +111,8 @@ internal sealed record CommandLine(ServerCommand Command, string[] Configuration
 	{
 		"--data-dir" => ServerOptions.DataDirectoryKey,
 		"--listen" => ServerOptions.ListenKey,
+		"--certificate" => ServerOptions.CertificateKey,
+		"--certificate-key" => ServerOptions.CertificateKeyKey,
 		_ => null,
 	};
 }

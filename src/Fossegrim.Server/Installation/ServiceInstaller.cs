@@ -23,6 +23,8 @@ internal sealed class ServiceInstaller(
 			throw new CommandException("install-service needs root once. Run it with sudo.");
 		var program = system.ProgramFile
 			?? throw new CommandException("install-service needs the release build of fossegrim-server, which is a single file.");
+		// Also finds out whether a given certificate can be used, before anything changes.
+		var url = address.Url();
 
 		EnsureUser();
 		if (system.Run("systemctl", "is-active", "--quiet", Unit).Succeeded)
@@ -40,7 +42,7 @@ internal sealed class ServiceInstaller(
 			throw new CommandException($"The service does not start. Its log says why: journalctl -u {Unit}");
 
 		console.WriteLine("Fossegrim runs as a service now and starts with the system.");
-		console.WriteLine($"Web interface: {address.Url()}");
+		console.WriteLine($"Web interface: {url}");
 		console.WriteLine($"Name:          {logins.Name}");
 		console.WriteLine(logins.HasPassword
 			? "The password is the same as before. A new one: sudo fossegrim-server set-password"

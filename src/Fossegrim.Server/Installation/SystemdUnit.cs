@@ -12,7 +12,9 @@ internal sealed record ServiceDefinition(string ProgramFile, ServerOptions Optio
 	[
 		"--data-dir", Options.DataDirectory,
 		.. Options.Listen is { } listen ? (string[])["--listen", listen.ToString()] : [],
-		.. Options.Https ? (string[])["--https"] : [],
+		.. Options.Certificate is { } files ? (string[])["--certificate", files.Certificate, "--certificate-key", files.Key]
+			: Options.Https ? (string[])["--https"]
+			: [],
 	];
 }
 
