@@ -20,8 +20,8 @@ let history = [];
 let wholeHistory = false;
 let view = "";
 
-const fall = new Fall($("seek").querySelector("canvas"));
-const loginFall = new Fall($("login").querySelector("canvas"));
+const fall = new Fall($("seek"), $("seek").querySelector("canvas"));
+const loginFall = new Fall($("login").querySelector("canvas"), $("login").querySelector("canvas"));
 
 const bot = () => bots.get(shown);
 const path = rest => `/bots/${shown}${rest}`;
@@ -290,24 +290,48 @@ $("volume").addEventListener("input", () => {
 		attempt(() => put(path("/player/position"), { currentItemId: current.id, position: span(seekTo) }))
 			.finally(() => { seekTo = null; renderPosition(); });
 	};
+	// Dragging to the side pulls a string. Dragging up or down goes through the track, and so does a click.
+	let pressed = null;
+	let dragging = false;
 	seek.addEventListener("pointerdown", event => {
-		if (event.button !== 0 || length() === null)
+		if (event.button !== 0 || !event.isPrimary || length() === null)
 			return;
 		seek.setPointerCapture(event.pointerId);
-		seekTo = at(event);
-		renderPosition();
+		pressed = { x: event.clientX, y: event.clientY };
 	});
 	seek.addEventListener("pointermove", event => {
-		if (seekTo !== null && seek.hasPointerCapture(event.pointerId)) {
+		if (!event.isPrimary)
+			return;
+		if (pressed) {
+			const aside = Math.abs(event.clientX - pressed.x);
+			const along = Math.abs(event.clientY - pressed.y);
+			if (Math.max(aside, along) <= 4)
+				return;
+			pressed = null;
+			dragging = along >= aside || !fall.playable;
+			if (dragging)
+				fall.drop();
+		}
+		if (dragging) {
 			seekTo = at(event);
 			renderPosition();
 		}
 	});
 	seek.addEventListener("pointerup", event => {
-		if (seekTo !== null && seek.hasPointerCapture(event.pointerId))
+		if (!event.isPrimary)
+			return;
+		if (pressed || dragging)
 			go(at(event));
+		pressed = null;
+		dragging = false;
 	});
-	seek.addEventListener("pointercancel", () => { seekTo = null; renderPosition(); });
+	seek.addEventListener("pointercancel", () => {
+		pressed = null;
+		if (dragging)
+			seekTo = null;
+		dragging = false;
+		renderPosition();
+	});
 	seek.addEventListener("keydown", event => {
 		const steps = { ArrowDown: 5, ArrowRight: 5, ArrowUp: -5, ArrowLeft: -5, PageDown: 30, PageUp: -30, Home: -Infinity, End: Infinity };
 		if (!(event.key in steps) || length() === null)

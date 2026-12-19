@@ -97,10 +97,14 @@ button.icon { padding: 0.25rem; border-color: transparent; background: none; bor
 	position: sticky; top: 0; height: 100dvh; display: grid; grid-template-columns: 8.5rem minmax(0, 1fr);
 	background: var(--rock); color: var(--on-rock);
 }
-.seek { position: relative; margin-left: 1.5rem; cursor: pointer; touch-action: none; }
-.seek[aria-disabled="true"] { cursor: default; }
+.seek { --room: 1.5rem; position: relative; margin-left: 1.5rem; cursor: pointer; touch-action: none; }
+.seek[aria-disabled="true"] { cursor: grab; }
 .seek:focus-visible { outline-offset: -3px; }
 .strings { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Wider than the fall, for the strings that are pulled out of it. */
+.seek .strings { left: calc(-1 * var(--room)); width: calc(100% + 2 * var(--room)); pointer-events: none; }
+.login .strings[data-near] { cursor: grab; }
+.app .seek[data-pulling], .login .strings[data-pulling] { cursor: grabbing; }
 .elapsed, .length { position: absolute; left: calc(100% + 0.5rem); pointer-events: none; }
 .elapsed { top: clamp(1.4rem, var(--at, 0%), calc(100% - 3.6rem)); transform: translateY(-50%); font-weight: 650; }
 .length { bottom: 0.6rem; font-size: 0.9375rem; color: var(--on-rock-soft); }
@@ -214,7 +218,7 @@ dd.missing, dd.tooOld { color: var(--rowan); }
 .login { min-height: 100dvh; display: grid; grid-template-columns: minmax(6rem, 38%) minmax(0, 1fr); background: var(--rock); color: var(--on-rock); }
 .login .strings { position: relative; }
 .login { position: relative; }
-.login .strings { height: 100dvh; }
+.login .strings { height: 100dvh; touch-action: none; user-select: none; }
 .login form { align-self: center; display: grid; gap: 0.6rem; width: min(24rem, 100% - 3rem); margin-left: clamp(1.5rem, 6vw, 6rem); }
 .login h1 { font-size: clamp(3rem, 7vw, 5.5rem); }
 .login form > p:first-of-type { margin-bottom: 1.6rem; color: var(--on-rock-soft); }
@@ -233,7 +237,7 @@ noscript { display: block; padding: 2rem; }
 @media (max-width: 62rem) {
 	.app { display: block; }
 	.now { position: relative; height: auto; min-height: 27rem; grid-template-columns: 5.2rem minmax(0, 1fr); }
-	.seek { margin-left: 0.8rem; }
+	.seek { --room: 0.75rem; margin-left: 0.8rem; }
 	.now-content { padding: 1.25rem 1.25rem 1.25rem 4.2rem; }
 	.track h1, .track h1[data-size] { font-size: clamp(1.7rem, 7vw, 2.8rem); }
 	.rest { padding-top: 1.25rem; }

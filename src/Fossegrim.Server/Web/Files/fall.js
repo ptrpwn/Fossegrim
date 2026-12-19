@@ -1,6 +1,6 @@
 // The strings in the waterfall. What has played of the track falls along them as rain, down to where the track is. They
-// are played like those of a guitar: the pointer takes a string along until it slips off and swings. Its sound goes
-// through the rain in rings, as short waves from high up and as long ones from far down.
+// are played like those of a guitar: a string can be pulled and let go, and the pointer plucks softly what it only
+// passes. The sound goes through the rain in rings, as short waves from high up and as long ones from far down.
 
 const STRINGS = 6;
 /** Water alone needs fewer pictures than a string that swings. */
@@ -17,6 +17,8 @@ const scatter = i => {
 };
 
 export class Fall {
+	/** The strings are over this element. */
+	#area;
 	#canvas;
 	#context;
 	#scale = 1;
@@ -27,8 +29,11 @@ export class Fall {
 	#waves = [];
 	#width = 0;
 	#height = 0;
-	/** How far a string can be pulled before it slips off the pointer. */
-	#grip = 0;
+	/** The picture is wider than the area by this much on both sides, for strings that are pulled out of it. */
+	#room = 0;
+	/** How far a string is pulled for a tone of full strength. It slips off a pointer that only passes at half of that. */
+	#full = 0;
+	#furthest = 0;
 	#fraction = 0;
 	#flowing = false;
 	#frame = 0;
@@ -36,22 +41,42 @@ export class Fall {
 	#time = 0;
 	#pointer = null;
 	#touched = false;
+	/** The string the user pulls, from pressing to letting go. */
+	#grab = null;
 	/** Above 1, waves are drawn in longer pieces, and fewer of them, as the browser does not keep up. */
 	#coarse = 1;
 	/** How long the pieces are. */
 	#piece = 6;
 
-	constructor(canvas) {
+	/**
+	 * @param {HTMLElement} area what the strings are over, and where they can be pulled
+	 * @param {HTMLCanvasElement} canvas
+	 */
+	constructor(area, canvas) {
+		this.#area = area;
 		this.#canvas = canvas;
 		this.#context = canvas.getContext("2d");
 		new ResizeObserver(() => this.#resize()).observe(canvas);
-		const area = canvas.parentElement;
-		area.addEventListener("pointermove", event => {
+		const place = event => {
 			const { left, top } = canvas.getBoundingClientRect();
-			this.#play(event.clientX - left, event.clientY - top);
+			return [event.clientX - left, event.clientY - top];
+		};
+		area.addEventListener("pointerdown", event => {
+			if (event.button === 0 && event.isPrimary && this.#take(...place(event)))
+				area.setPointerCapture(event.pointerId);
+		});
+		// Around the area as well, so that a quick stroke from the side meets all strings.
+		const around = area.parentElement;
+		around.addEventListener("pointermove", event => {
+			if (event.isPrimary)
+				this.#play(...place(event));
+		});
+		around.addEventListener("pointerup", event => {
+			if (event.isPrimary)
+				this.#pluck();
 		});
 		for (const end of ["pointerleave", "pointercancel"])
-			area.addEventListener(end, () => this.#letGo());
+			around.addEventListener(end, () => this.#letGo());
 		calm.addEventListener("change", () => {
 			this.#quiet();
 			this.#draw();
@@ -72,30 +97,48 @@ export class Fall {
 		this.#run();
 	}
 
+	/** Whether strings can be pulled. They are still for users who want less motion. */
+	get playable() {
+		return !calm.matches;
+	}
+
+	/** Lets go of the string the user pulls, as the pointer turned out to be meant for something else. */
+	drop() {
+		if (this.#grab === null || this.#grab.string === null)
+			return;
+		this.#release(this.#grab.string, this.#grab.string.held.pull);
+		this.#grab.string = null;
+		this.#run();
+	}
+
 	#resize() {
 		const scale = devicePixelRatio || 1;
-		const { width, height } = this.#canvas.getBoundingClientRect();
+		const picture = this.#canvas.getBoundingClientRect();
+		const { left, width, height } = this.#area.getBoundingClientRect();
 		if (width === 0 || height === 0)
 			return;
+		this.#room = left - picture.left;
 		this.#width = width;
 		this.#height = height;
 		this.#scale = scale;
-		this.#canvas.width = Math.round(width * scale);
+		this.#canvas.width = Math.round(picture.width * scale);
 		this.#canvas.height = Math.round(height * scale);
 		const space = width / STRINGS;
-		this.#grip = Math.min(30, space * 0.6);
+		this.#full = Math.min(30, space * 0.6);
+		this.#furthest = Math.min(90, space * 1.7);
 		// From the thick low string to the thin high one.
 		const thickness = Math.min(1.7, Math.max(1, space / 30));
 		this.#strings = Array.from({ length: STRINGS }, (_, i) => ({
-			x: (i + 0.5) * space, weight: (2.6 - i * 0.34) * thickness, low: 1 - i / (STRINGS - 1), held: null, tones: [], age: 0,
+			x: this.#room + (i + 0.5) * space, weight: (2.6 - i * 0.34) * thickness, low: 1 - i / (STRINGS - 1), held: null, tones: [], age: 0,
 		}));
 		this.#waves = [];
+		this.#grab = null;
 		// Some of the water is broad and slow, most of it fine and fast.
 		this.#threads = Array.from({ length: Math.round(width * 0.85) }, (_, i) => {
 			const broad = scatter(i + 500) ** 3;
 			const length = 70 + scatter(i + 100) * 190;
 			return {
-				x: 2 + scatter(i) * (width - 4), width: 0.7 + broad * 3.6, length,
+				x: this.#room + 2 + scatter(i) * (width - 4), width: 0.7 + broad * 3.6, length,
 				gap: length * (1.1 + scatter(i + 200) * 1.3), speed: 330 - broad * 130 + scatter(i + 300) * 160,
 				light: 0.75 - broad * 0.4, phase: scatter(i + 400) * 1000,
 			};
@@ -127,12 +170,65 @@ export class Fall {
 		return streak;
 	}
 
+	/** The string that is close enough to be meant by a pointer at `x`. */
+	#near(x) {
+		const away = string => Math.abs(string.x - x);
+		const nearest = this.#strings.reduce((best, string) => best === null || away(string) < away(best) ? string : best, null);
+		return nearest !== null && away(nearest) <= Math.min(28, this.#width / STRINGS / 2 + 1) ? nearest : null;
+	}
+
+	/** The user presses on a string, if there is one. */
+	#take(x, y) {
+		const string = calm.matches ? null : this.#near(x);
+		if (string === null)
+			return false;
+		this.#grab = { string, x, y, moved: false };
+		this.#pull(x, y);
+		return true;
+	}
+
+	/** The string goes where the pointer is, as far as it reaches. */
+	#pull(x, y) {
+		const grab = this.#grab;
+		grab.moved ||= Math.hypot(x - grab.x, y - grab.y) > 4;
+		this.#area.toggleAttribute("data-pulling", grab.moved);
+		const { string } = grab;
+		const picture = this.#width + 2 * this.#room;
+		const least = Math.max(-this.#furthest, 3 - string.x);
+		const most = Math.min(this.#furthest, picture - 3 - string.x);
+		string.tones = [];
+		string.held = { y: Math.min(this.#height, Math.max(0, y)), pull: Math.min(most, Math.max(least, x - string.x)) };
+		this.#touched = true;
+		this.#run();
+	}
+
+	/** The user lets go of the string. One that was only pressed is plucked. */
+	#pluck() {
+		const grab = this.#grab;
+		this.#grab = null;
+		this.#area.removeAttribute("data-pulling");
+		if (grab === null || grab.string === null)
+			return;
+		const { pull } = grab.string.held;
+		this.#release(grab.string, grab.moved ? pull : (pull < 0 ? -1 : 1) * Math.max(Math.abs(pull), this.#full * 0.8));
+		this.#run();
+	}
+
 	/** The pointer moves: it takes along the strings it meets, and those it has pulled too far slip off. */
 	#play(x, y) {
 		const before = this.#pointer;
 		this.#pointer = { x, y };
-		if (before === null || calm.matches)
+		if (this.#grab !== null) {
+			if (this.#grab.string !== null)
+				this.#pull(x, y);
 			return;
+		}
+		if (calm.matches)
+			return;
+		this.#area.toggleAttribute("data-near", this.#near(x) !== null);
+		if (before === null)
+			return;
+		const slips = this.#full / 2;
 		for (const string of this.#strings) {
 			const pull = x - string.x;
 			if (string.held === null) {
@@ -143,10 +239,10 @@ export class Fall {
 				string.held = { y: met, pull: 0 };
 				string.tones = [];
 			}
-			if (Math.abs(pull) <= this.#grip)
+			if (Math.abs(pull) <= slips)
 				string.held = { y, pull };
 			else
-				this.#release(string, Math.sign(pull) * this.#grip);
+				this.#release(string, Math.sign(pull) * slips);
 			this.#touched = true;
 		}
 		this.#run();
@@ -154,6 +250,9 @@ export class Fall {
 
 	#letGo() {
 		this.#pointer = null;
+		this.#grab = null;
+		this.#area.removeAttribute("data-pulling");
+		this.#area.removeAttribute("data-near");
 		for (const string of this.#strings)
 			if (string.held !== null)
 				this.#release(string, string.held.pull);
@@ -162,6 +261,9 @@ export class Fall {
 
 	#quiet() {
 		this.#waves = [];
+		this.#grab = null;
+		this.#area.removeAttribute("data-pulling");
+		this.#area.removeAttribute("data-near");
 		for (const string of this.#strings) {
 			string.held = null;
 			string.tones = [];
@@ -184,7 +286,7 @@ export class Fall {
 		}));
 		const length = 84 * 0.2 ** high * (0.8 + string.low * 0.45) * Math.min(1.35, Math.max(1, this.#width / 300));
 		this.#waves.push({
-			x: string.x, y: at * this.#height, length, depth: length * CYCLES, strength: Math.abs(pull) / this.#grip,
+			x: string.x, y: at * this.#height, length, depth: length * CYCLES, strength: Math.min(1.3, Math.abs(pull) / this.#full),
 			radius: 0, size: 0, light: 0, outer: 0, inner: 0,
 		});
 		this.#waves.splice(0, this.#waves.length - Math.round(MOST_WAVES / this.#coarse));
@@ -242,7 +344,7 @@ export class Fall {
 		if (this.#flowing && tip > 4)
 			for (let i = 0; i < 5; i++)
 				this.#drops.push({
-					x: 6 + Math.random() * (this.#width - 12), y: tip + 2, size: 0.4 + Math.random() ** 2 * 1.3,
+					x: this.#room + 6 + Math.random() * (this.#width - 12), y: tip + 2, size: 0.4 + Math.random() ** 2 * 1.3,
 					right: (Math.random() - 0.5) * 34, down: -16 - Math.random() * 62, age: 0,
 				});
 		for (const drop of this.#drops) {
@@ -274,7 +376,7 @@ export class Fall {
 		const { water, foam } = this.#colors();
 		const tip = this.#fraction * this.#height;
 		context.setTransform(this.#scale, 0, 0, this.#scale, 0, 0);
-		context.clearRect(0, 0, this.#width, this.#height);
+		context.clearRect(0, 0, this.#width + 2 * this.#room, this.#height);
 		context.strokeStyle = water;
 		context.lineJoin = "round";
 		for (const string of this.#strings) {
@@ -371,7 +473,7 @@ export class Fall {
 			return;
 		const context = this.#context;
 		// They end softly, not at the edge of the picture.
-		const gradient = context.createLinearGradient(0, 0, this.#width, 0);
+		const gradient = context.createLinearGradient(0, 0, this.#width + 2 * this.#room, 0);
 		for (const [at, opacity] of [[0, "00"], [0.2, "ff"], [0.8, "ff"], [1, "00"]])
 			gradient.addColorStop(at, foam + opacity);
 		context.strokeStyle = gradient;
@@ -394,7 +496,7 @@ export class Fall {
 		const context = this.#context;
 		const half = this.#width / 2;
 		context.save();
-		context.translate(half, tip);
+		context.translate(this.#room + half, tip);
 		context.scale(1, Math.min(0.26, 22 / half));
 		const gradient = context.createRadialGradient(0, 0, 0, 0, 0, half);
 		gradient.addColorStop(0, foam);
