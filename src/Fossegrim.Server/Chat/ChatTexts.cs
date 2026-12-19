@@ -59,6 +59,7 @@ internal sealed class ChatTexts : IChatTexts
 				Fitting(tracks, track => track.Title, (track, title) => Line(track with { Title = title }, int.MaxValue), Text("Found")),
 			ChatNotice.Help => Text("Help"),
 			ChatNotice.Usage(var command) => Text($"Usage.{command}"),
+			ChatNotice.AlreadyHere => Text("AlreadyHere"),
 			ChatNotice.Paused => Text("Paused"),
 			ChatNotice.Resumed => Text("Resumed"),
 			ChatNotice.Stopped => Text("Stopped"),
@@ -95,7 +96,7 @@ internal sealed class ChatTexts : IChatTexts
 			{ Current: var item } => Text("Playing", Line(item, int.MaxValue), item.Track?.Link ?? item.Link),
 		};
 
-		/// <summary>One line each for the server, the connection, what plays, what follows and how it is played.</summary>
+		/// <summary>The server, the connection, what plays, the first of what follows, and how it is played.</summary>
 		private string Format(ChatNotice.Status status)
 		{
 			var (connection, ping, (player, queue)) = status.Bot;
@@ -114,9 +115,14 @@ internal sealed class ChatTexts : IChatTexts
 					? Text("Status.Progress", Duration(player.Position), Duration(duration))
 					: Duration(player.Position);
 				lines.Add(Text(player.State == PlayerState.Paused ? "PausedLine" : "PlayingLine",
-					Text("Line", Cut(FullName(player), 200), progress, item.RequestedBy.Name)));
+					Text("Line", Cut(FullName(player), 150), progress, item.RequestedBy.Name)));
 			}
-			lines.Add(queue.IsEmpty ? Text("Status.NothingNext") : Text("Status.Next", queue.Count));
+			lines.Add(Text(queue.IsEmpty ? "Status.NothingNext" : "Status.Next"));
+			const int shown = 3;
+			for (var number = 1; number <= Math.Min(shown, queue.Count); number++)
+				lines.Add($"{number}. {Line(queue[number - 1], Cut(FullName(queue[number - 1].Track?.Artist, queue[number - 1]), 80))}");
+			if (queue.Count > shown)
+				lines.Add(queue.Count == shown + 1 ? Text("Status.OneMore") : Text("Status.More", queue.Count - shown));
 			lines.Add($"{Text("VolumeSet", player.Volume)} {Text($"Repeat.{player.Repeat}")}");
 			return string.Join('\n', lines);
 		}
@@ -187,8 +193,9 @@ internal sealed class ChatTexts : IChatTexts
 		text.Length <= length ? text : length <= 0 ? "" : text[..(length - 1)] + "…";
 
 	/// <summary>Artist and title of what plays. Most titles name the artist already.</summary>
-	private static string FullName(PlayerView player) =>
-		player.Artist is { } artist ? $"{artist} - {NameOf(player.Current!)}" : NameOf(player.Current!);
+	private static string FullName(PlayerView player) => FullName(player.Artist, player.Current!);
+
+	private static string FullName(string? artist, QueueItem item) => artist is null ? NameOf(item) : $"{artist} - {NameOf(item)}";
 
 	/// <summary>How long something has lasted, in its two largest units.</summary>
 	private static string Span(TimeSpan span) => span switch

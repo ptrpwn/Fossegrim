@@ -112,6 +112,9 @@
   <data name="WentTo" xml:space="preserve">
     <value>Weiter geht's bei {0}.</value>
   </data>
+  <data name="AlreadyHere" xml:space="preserve">
+    <value>Ich bin schon in deinem Channel.</value>
+  </data>
   <data name="Status.Server" xml:space="preserve">
     <value>Fossegrim {0}, läuft seit {1}</value>
   </data>
@@ -128,7 +131,13 @@
     <value>{0} von {1}</value>
   </data>
   <data name="Status.Next" xml:space="preserve">
-    <value>Playlist: noch {0}</value>
+    <value>Danach:</value>
+  </data>
+  <data name="Status.OneMore" xml:space="preserve">
+    <value>noch 1 weiterer Titel</value>
+  </data>
+  <data name="Status.More" xml:space="preserve">
+    <value>noch {0} weitere Titel</value>
   </data>
   <data name="Status.NothingNext" xml:space="preserve">
     <value>Playlist: nichts mehr</value>
@@ -231,7 +240,7 @@
     <value>!history zeigt, was zuletzt lief.</value>
   </data>
   <data name="Usage.come" xml:space="preserve">
-    <value>!come holt mich in deinen Channel.</value>
+    <value>!come holt mich in deinen Channel. Schreib es mir als private Nachricht.</value>
   </data>
   <data name="Usage.home" xml:space="preserve">
     <value>!home schickt mich zurück in meinen Channel.</value>

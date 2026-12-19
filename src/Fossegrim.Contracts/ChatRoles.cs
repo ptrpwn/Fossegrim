@@ -16,7 +16,8 @@ namespace Fossegrim.Contracts;
 /// </param>
 /// <param name="DjUsers">In mode <see cref="ChatControlMode.Selected"/>, the unique IDs of the TeamSpeak users who are DJs.</param>
 /// <param name="ChannelOnly">
-/// Whether only users in the channel of the bot may do more than ask what plays (<c>!np</c>, <c>!this</c>, <c>!status</c>, <c>!playlist</c>, <c>!history</c>, <c>!help</c>).
+/// Whether only users in the channel of the bot may do more than ask what plays (<c>!np</c>, <c>!this</c>, <c>!status</c>, <c>!playlist</c>, <c>!history</c>, <c>!help</c>)
+/// or call it into their channel (<c>!come</c>).
 /// </param>
 /// <param name="ListenersMayPlay">Whether Listeners may add to the queue with <c>!add</c>.</param>
 public sealed record ChatRoles(

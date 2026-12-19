@@ -354,9 +354,36 @@ public sealed class ChatCommandTests : PlayerTest
 				$"Fossegrim {version}, running for 1 h 7 min\n"
 				+ "Connected for 1 h 2 min, ping 21 ms\n"
 				+ "Now playing: Nas - N.Y. State of Mind (0:\u206012 of 0:\u206019), requested by Web\n"
-				+ "Playlist: 1 more\n"
+				+ "Next:\n"
+				+ "1. Never Gonna Give You Up (3:\u206033), requested by Web\n"
 				+ "Volume: 50. Repeat: off."),
 			await connection.NextChat());
+	}
+
+	[Theory]
+	[InlineData(3, "")]
+	[InlineData(4, "1 more song\n")]
+	[InlineData(5, "2 more songs\n")]
+	public async Task StatusShowsTheNextThreeTracksAndHowManyFollow(int queued, string more)
+	{
+		const string list = "https://www.youtube.com/playlist?list=PL1";
+		var (server, bot) = await StartWithBot();
+		await Playing(server, bot);
+		server.Media.AddPlaylist(list, [.. Enumerable.Range(1, queued).Select(number =>
+			server.Media.Track($"https://youtu.be/{number}", $"Track {number}", TimeSpan.FromSeconds(60)) with { Artist = number == 2 ? "Nas" : null })]);
+		using (await bot.Enqueue(list))
+			await bot.Has(state => state.Queue.Count == queued, "with the playlist");
+
+		server.Voice.Connection.Say("!status");
+
+		Assert.EndsWith(
+			"requested by Web\nNext:\n"
+			+ "1. Track 1 (1:\u206000), requested by Web\n"
+			+ "2. Nas - Track 2 (1:\u206000), requested by Web\n"
+			+ "3. Track 3 (1:\u206000), requested by Web\n"
+			+ more
+			+ "Volume: 50. Repeat: off.",
+			(await server.Voice.Connection.NextChat()).Text);
 	}
 
 	[Fact]
@@ -549,6 +576,17 @@ public sealed class ChatCommandTests : PlayerTest
 		await Eventually.Until(() => Task.FromResult(connection.Joined), joined => joined.Count == 2);
 
 		Assert.Equal(["user 7", "Lobby"], connection.Joined);
+	}
+
+	[Fact]
+	public async Task ComeSaysWhenTheBotIsThereAlready()
+	{
+		var (server, bot) = await StartWithBot();
+		await ConnectSuccessfully(server, bot);
+
+		server.Voice.Connection.Say("!come");
+
+		Assert.Equal(new SentChat(Channel, "I am already in your channel."), await server.Voice.Connection.NextChat());
 	}
 
 	[Fact]

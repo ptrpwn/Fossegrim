@@ -211,14 +211,12 @@ public sealed class BotService(BotManager manager, IVoiceIdentities identities)
 		Find(id, by, RequesterRole.DJ).Then(bot => bot.Previous());
 
 	/// <summary>
-	/// Brings the bot into the channel of a TeamSpeak user. While it plays, only someone in its channel may take it away, if
-	/// only they may control it at all.
+	/// Brings the bot into the channel of a TeamSpeak user. Who wants that is in another channel, so it does not matter
+	/// whether only users in the channel of the bot may control it.
 	/// </summary>
-	public Task<Result<BotState>> Come(Guid id, ChatSender to, Requester by)
-	{
-		var free = by.Restriction == Refusal.NotInChannel && manager.Find(id)?.State.Player.State == PlayerState.Idle;
-		return Find(id, free ? by with { Restriction = null } : by, RequesterRole.DJ).Then(bot => bot.Join(to.ClientId));
-	}
+	public Task<Result<BotState>> Come(Guid id, ChatSender to, Requester by) =>
+		Find(id, by.Restriction == Refusal.NotInChannel ? by with { Restriction = null } : by, RequesterRole.DJ)
+			.Then(bot => bot.Join(to.ClientId));
 
 	/// <summary>Sends the bot back to the channel of its settings.</summary>
 	public Task<Result<BotState>> GoHome(Guid id, Requester by) =>

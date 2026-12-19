@@ -135,6 +135,9 @@
     <value>Going on at {0}.</value>
     <comment>{0} position in the track</comment>
   </data>
+  <data name="AlreadyHere" xml:space="preserve">
+    <value>I am already in your channel.</value>
+  </data>
   <data name="Status.Server" xml:space="preserve">
     <value>Fossegrim {0}, running for {1}</value>
     <comment>First line of !status. {0} version, {1} how long</comment>
@@ -155,8 +158,15 @@
     <comment>{0} position in the track, {1} duration</comment>
   </data>
   <data name="Status.Next" xml:space="preserve">
-    <value>Playlist: {0} more</value>
-    <comment>{0} number of items after the current one</comment>
+    <value>Next:</value>
+    <comment>Before the first of the numbered items after the current one</comment>
+  </data>
+  <data name="Status.OneMore" xml:space="preserve">
+    <value>1 more song</value>
+  </data>
+  <data name="Status.More" xml:space="preserve">
+    <value>{0} more songs</value>
+    <comment>{0} number of items that are not shown, at least 2</comment>
   </data>
   <data name="Status.NothingNext" xml:space="preserve">
     <value>Playlist: nothing more</value>
@@ -260,7 +270,7 @@
     <value>!history shows what played before.</value>
   </data>
   <data name="Usage.come" xml:space="preserve">
-    <value>!come brings the bot into your channel.</value>
+    <value>!come brings the bot into your channel. Write it to the bot in a private message.</value>
   </data>
   <data name="Usage.home" xml:space="preserve">
     <value>!home sends the bot back to its own channel.</value>

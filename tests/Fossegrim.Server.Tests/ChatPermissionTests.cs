@@ -321,6 +321,37 @@ public sealed class ChatPermissionTests : PlayerTest
 		Assert.DoesNotContain(NotInChannel, answer.Text);
 	}
 
+	/// <summary>Who wants the bot to come is in another channel, also while it plays.</summary>
+	[Theory]
+	[InlineData("!come")]
+	[InlineData("!join")]
+	public async Task UsersElsewhereMayCallTheBotWhileItPlays(string command)
+	{
+		var (server, bot) = await Selected();
+		var connection = server.Voice.Connection;
+		await Playing(server, bot);
+
+		connection.Say(command, Otto, isPrivate: true);
+		connection.Say("!np", Otto, isPrivate: true);
+
+		Assert.StartsWith("Now playing:", (await connection.NextChat()).Text);
+		await Eventually.Until(() => Task.FromResult(connection.Joined), joined => joined is ["user 11"]);
+		Assert.Equal(PlayerState.Playing, (await bot.State()).Player.State);
+	}
+
+	[Fact]
+	public async Task UsersElsewhereWhoMayNotControlTheBotCannotCallIt()
+	{
+		var (server, bot) = await Selected();
+		var connection = server.Voice.Connection;
+		await Playing(server, bot);
+
+		connection.Say("!come", Lena with { InChannelOfBot = false }, isPrivate: true);
+
+		Assert.Equal(new SentChat(Private(Lena), NotAllowed), await connection.NextChat());
+		Assert.Empty(connection.Joined);
+	}
+
 	[Fact]
 	public async Task WithoutChannelOnlyUsersElsewhereControlTheBot()
 	{

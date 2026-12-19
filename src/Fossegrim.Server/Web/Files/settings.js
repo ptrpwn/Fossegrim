@@ -171,7 +171,7 @@ function chatSection(bot, roles) {
 			say("Saved. It counts from the next command on.");
 		},
 		field("Who may control the bot", mode), selected,
-		check("Only from the channel of the bot", tick("channelOnly", roles.channelOnly), "Otherwise also by private message from anywhere on the server."),
+		check("Only from the channel of the bot", tick("channelOnly", roles.channelOnly), "Otherwise also by private message from anywhere on the server. !come always works from anywhere."),
 		h("button", { class: "primary" }, "Save chat control")));
 }
 
@@ -304,9 +304,9 @@ const commands = [
 		["!history", "What played before."],
 	]],
 	["Bot", [
-		["!come", "The bot comes into your channel.", "!join"],
+		["!come", "The bot comes into your channel. Write it to the bot in a private message.", "!join"],
 		["!home", "It goes back to its own channel.", "!leave"],
-		["!status", "The connection, how long the bot has been running, what is playing and more."],
+		["!status", "The connection, how long the bot has been running, what is playing, the next three tracks and more."],
 		["!help", "All commands in short. !help play tells more about one.", "!commands"],
 	]],
 ];

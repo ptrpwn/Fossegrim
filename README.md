@@ -36,7 +36,7 @@ Written into the channel of the bot, or to the bot as a private message.
 | `!playlist` | What plays and what comes next. `!playlist 2` shows the second page | `!queue`, `!list` |
 | `!np` | What is playing, with its link | `!song` |
 | `!this` | Only artist, title and link of what is playing | `!current` |
-| `!status` | The connection, how long the bot has been running, what is playing and more | |
+| `!status` | The connection, how long the bot has been running, what is playing, the next three tracks and more | |
 | `!seek 1:30` | Goes to a position. `!seek +30` and `!seek -10` go on or back | |
 | `!volume 40` | From 0 to 100. `!volume +10` and `!volume -10` change it | `!vol`, `!v` |
 | `!repeat one` | Repeats this track. Also `!repeat all` and `!repeat off` | `!loop` |
@@ -46,10 +46,10 @@ Written into the channel of the bot, or to the bot as a private message.
 | `!shuffle` | Puts the playlist into a random order | `!mix` |
 | `!clear` | Empties the playlist. The current track plays on | |
 | `!history` | What played before | |
-| `!come`, `!home` | The bot comes into your channel, and goes back to its own | `!join`, `!leave` |
+| `!come`, `!home` | The bot comes into your channel (ask it in a private message), and goes back to its own | `!join`, `!leave` |
 | `!help` | All commands in short. `!help play` tells more about one | `!commands` |
 
-At first everyone in the channel of the bot may use all of them. The settings can limit that to chosen server groups and users; all others may then still add to the playlist, if you let them. The bot answers in English or German.
+At first everyone in the channel of the bot may use all of them, and everyone on the server may call it with `!come`. The settings can limit that to chosen server groups and users; all others may then still add to the playlist, if you let them. The bot answers in English or German.
 
 ## The web interface
 

@@ -128,7 +128,8 @@ internal sealed partial class ChatCommands(
 			Result<IReadOnlyList<HistoryEntry>>.Refused(var reason) => command.Refused(reason),
 			_ => null,
 		}),
-		"come" => Moves(command, bots.Come(command.Bot, command.Sender, command.By)),
+		"come" => Moves(command, bots.Come(command.Bot, command.Sender, command.By),
+			command.Sender.InChannelOfBot ? new ChatNotice.AlreadyHere() : null),
 		"home" => Moves(command, bots.GoHome(command.Bot, command.By)),
 		"help" => Names.TryGetValue(argument.TrimStart('!').ToLowerInvariant(), out var about)
 			? Usage(command, about)
@@ -304,9 +305,11 @@ internal sealed partial class ChatCommands(
 			_ => null,
 		};
 
-	/// <summary>Everyone sees the bot move, so only a refusal is told.</summary>
-	private static async Task<Reply?> Moves(Command command, Task<Result<BotState>> running) =>
-		await running is Result<BotState>.Refused(var reason) ? command.Refused(reason) : null;
+	/// <summary>Everyone sees the bot move, so only a refusal is told, and what is to be said when it does not move.</summary>
+	private static async Task<Reply?> Moves(Command command, Task<Result<BotState>> running, ChatNotice? stays = null) =>
+		await running is Result<BotState>.Refused(var reason) ? command.Refused(reason)
+		: stays is not null ? new Reply(command.Origin.Answer, stays)
+		: null;
 
 	/// <summary>A whole number of digits only; <c>null</c> for anything else.</summary>
 	private static int? Number(string text) =>

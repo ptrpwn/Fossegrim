@@ -77,6 +77,9 @@ public abstract record ChatNotice
 	/// <summary>The current item goes on at another position, as asked.</summary>
 	public sealed record WentTo(TimeSpan Position) : ChatNotice;
 
+	/// <summary>The bot was asked to come, but is in the channel of the requester already.</summary>
+	public sealed record AlreadyHere : ChatNotice;
+
 	/// <summary>The player was paused as asked.</summary>
 	public sealed record Paused : ChatNotice;
 
