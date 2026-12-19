@@ -1,9 +1,13 @@
-// The strings of the fiddle. What has played of the track falls along them as water, down to where the track is; below
-// that they are still. Strings ring when the pointer crosses them.
+// The strings in the waterfall. What has played of the track falls along them as rain, down to where the track is. They
+// are played like those of a guitar: the pointer takes a string along until it slips off and swings. Its sound goes
+// through the rain in rings, as short waves from high up and as long ones from far down.
 
-const SPACING = 9;
-const STEP = 10;
+const STRINGS = 6;
+/** Water alone needs fewer pictures than a string that swings. */
 const FRAME = 1000 / 40;
+const OVERTONES = 6;
+const CYCLES = 3;
+const MOST_WAVES = 12;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** A number from 0 to 1 that looks random and is the same for the same `i`. */
@@ -15,27 +19,44 @@ const scatter = i => {
 export class Fall {
 	#canvas;
 	#context;
+	#scale = 1;
 	#strings = [];
 	#threads = [];
 	#streak = null;
 	#drops = [];
+	#waves = [];
 	#width = 0;
 	#height = 0;
+	/** How far a string can be pulled before it slips off the pointer. */
+	#grip = 0;
 	#fraction = 0;
 	#flowing = false;
 	#frame = 0;
 	#last = 0;
 	#time = 0;
 	#pointer = null;
+	#touched = false;
+	/** Above 1, waves are drawn in longer pieces, and fewer of them, as the browser does not keep up. */
+	#coarse = 1;
+	/** How long the pieces are. */
+	#piece = 6;
 
 	constructor(canvas) {
 		this.#canvas = canvas;
 		this.#context = canvas.getContext("2d");
 		new ResizeObserver(() => this.#resize()).observe(canvas);
 		const area = canvas.parentElement;
-		area.addEventListener("pointermove", event => this.#pluck(event.clientX - canvas.getBoundingClientRect().left));
-		area.addEventListener("pointerleave", () => { this.#pointer = null; });
-		calm.addEventListener("change", () => this.#draw());
+		area.addEventListener("pointermove", event => {
+			const { left, top } = canvas.getBoundingClientRect();
+			this.#play(event.clientX - left, event.clientY - top);
+		});
+		for (const end of ["pointerleave", "pointercancel"])
+			area.addEventListener(end, () => this.#letGo());
+		calm.addEventListener("change", () => {
+			this.#quiet();
+			this.#draw();
+			this.#run();
+		});
 	}
 
 	/**
@@ -58,21 +79,23 @@ export class Fall {
 			return;
 		this.#width = width;
 		this.#height = height;
+		this.#scale = scale;
 		this.#canvas.width = Math.round(width * scale);
 		this.#canvas.height = Math.round(height * scale);
-		this.#context.setTransform(scale, 0, 0, scale, 0, 0);
-		const count = Math.max(4, Math.floor(width / SPACING));
-		const margin = (width - (count - 1) * SPACING) / 2;
-		// Every fourth is one of the strings that are played; the thin ones between them only ring along.
-		this.#strings = Array.from({ length: count }, (_, i) => ({
-			x: margin + i * SPACING, weight: i % 4 === 1 ? 1.5 : 0.75, phase: scatter(i) * 100, swing: 0,
+		const space = width / STRINGS;
+		this.#grip = Math.min(30, space * 0.6);
+		// From the thick low string to the thin high one.
+		const thickness = Math.min(1.7, Math.max(1, space / 30));
+		this.#strings = Array.from({ length: STRINGS }, (_, i) => ({
+			x: (i + 0.5) * space, weight: (2.6 - i * 0.34) * thickness, low: 1 - i / (STRINGS - 1), held: null, tones: [], age: 0,
 		}));
-		// The water falls around the strings, some of it broad and slow, most of it fine and fast.
+		this.#waves = [];
+		// Some of the water is broad and slow, most of it fine and fast.
 		this.#threads = Array.from({ length: Math.round(width * 0.85) }, (_, i) => {
 			const broad = scatter(i + 500) ** 3;
 			const length = 70 + scatter(i + 100) * 190;
 			return {
-				x: margin - 3 + scatter(i) * (width - 2 * margin + 6), width: 0.7 + broad * 3.6, length,
+				x: 2 + scatter(i) * (width - 4), width: 0.7 + broad * 3.6, length,
 				gap: length * (1.1 + scatter(i + 200) * 1.3), speed: 330 - broad * 130 + scatter(i + 300) * 160,
 				light: 0.75 - broad * 0.4, phase: scatter(i + 400) * 1000,
 			};
@@ -104,15 +127,67 @@ export class Fall {
 		return streak;
 	}
 
-	#pluck(x) {
+	/** The pointer moves: it takes along the strings it meets, and those it has pulled too far slip off. */
+	#play(x, y) {
 		const before = this.#pointer;
-		this.#pointer = x;
+		this.#pointer = { x, y };
 		if (before === null || calm.matches)
 			return;
-		for (const string of this.#strings)
-			if ((string.x - before) * (string.x - x) <= 0)
-				string.swing = Math.min(5, 1.5 + Math.abs(x - before) * 0.25);
+		for (const string of this.#strings) {
+			const pull = x - string.x;
+			if (string.held === null) {
+				if ((before.x - string.x) * pull > 0 || before.x === x)
+					continue;
+				// Where between the two places the pointer met the string.
+				const met = before.y + (y - before.y) * (string.x - before.x) / (x - before.x);
+				string.held = { y: met, pull: 0 };
+				string.tones = [];
+			}
+			if (Math.abs(pull) <= this.#grip)
+				string.held = { y, pull };
+			else
+				this.#release(string, Math.sign(pull) * this.#grip);
+			this.#touched = true;
+		}
 		this.#run();
+	}
+
+	#letGo() {
+		this.#pointer = null;
+		for (const string of this.#strings)
+			if (string.held !== null)
+				this.#release(string, string.held.pull);
+		this.#run();
+	}
+
+	#quiet() {
+		this.#waves = [];
+		for (const string of this.#strings) {
+			string.held = null;
+			string.tones = [];
+		}
+	}
+
+	/** A string slips off the pointer: it swings from the shape it was pulled into, and is heard. */
+	#release(string, pull) {
+		const at = Math.min(0.96, Math.max(0.04, string.held.y / this.#height));
+		const high = 1 - at;
+		string.held = null;
+		string.age = 0;
+		if (Math.abs(pull) < 1)
+			return;
+		// The tones that together have the shape of a string pulled aside at one place.
+		const beats = 3.1 + high * 1.6 - string.low * 0.8;
+		string.tones = Array.from({ length: OVERTONES }, (_, i) => i + 1).map(n => ({
+			n, size: 2 * pull * Math.sin(n * Math.PI * at) / (n * n * Math.PI * Math.PI * at * (1 - at)),
+			turn: 2 * Math.PI * beats * n, fade: 1.1 + n * 0.55 - string.low * 0.4,
+		}));
+		const length = 84 * 0.2 ** high * (0.8 + string.low * 0.45) * Math.min(1.35, Math.max(1, this.#width / 300));
+		this.#waves.push({
+			x: string.x, y: at * this.#height, length, depth: length * CYCLES, strength: Math.abs(pull) / this.#grip,
+			radius: 0, size: 0, light: 0, outer: 0, inner: 0,
+		});
+		this.#waves.splice(0, this.#waves.length - Math.round(MOST_WAVES / this.#coarse));
 	}
 
 	#run() {
@@ -120,15 +195,22 @@ export class Fall {
 			this.#frame = requestAnimationFrame(now => this.#tick(now));
 	}
 
+	#isPlayed() {
+		return this.#touched || this.#waves.length > 0 || this.#strings.some(string => string.tones.length > 0);
+	}
+
 	#isMoving() {
-		return !calm.matches && (this.#flowing || this.#drops.length > 0 || this.#strings.some(string => string.swing > 0.05));
+		return !calm.matches && (this.#flowing || this.#drops.length > 0 || this.#isPlayed());
 	}
 
 	#tick(now) {
 		this.#frame = 0;
-		if (now - this.#last >= FRAME) {
+		if (now - this.#last >= FRAME || this.#isPlayed()) {
 			const passed = Math.min(0.1, (now - this.#last) / 1000);
+			if (this.#waves.length > 0)
+				this.#coarse = Math.min(3, Math.max(1, this.#coarse * (passed > 0.04 ? 1.15 : 0.97)));
 			this.#last = now;
+			this.#touched = false;
 			this.#move(passed);
 			this.#draw();
 		}
@@ -136,8 +218,24 @@ export class Fall {
 	}
 
 	#move(passed) {
-		for (const string of this.#strings)
-			string.swing *= Math.exp(-passed * 2.6);
+		for (const string of this.#strings) {
+			string.age += passed;
+			if (string.tones.length > 0 && string.tones.every(tone => Math.abs(tone.size) * Math.exp(-tone.fade * string.age) < 0.1))
+				string.tones = [];
+		}
+		const far = Math.hypot(this.#width, this.#height);
+		for (const wave of this.#waves) {
+			wave.radius += 430 * passed;
+			const left = wave.strength * Math.exp(-wave.radius / 420);
+			wave.size = left * Math.min(8, wave.length * 0.16);
+			wave.light = left;
+			wave.outer = wave.radius ** 2;
+			wave.inner = Math.max(0, wave.radius - wave.depth) ** 2;
+		}
+		this.#waves = this.#waves.filter(wave => wave.light > 0.1 && wave.radius - wave.depth < far);
+		// Short enough for the shortest wave, and on whole pixels, so that no seams are seen between them.
+		const shortest = this.#waves.reduce((least, wave) => Math.min(least, wave.length), 80);
+		this.#piece = Math.max(1, Math.round(Math.min(shortest / 3, shortest / 5 * this.#coarse) * this.#scale)) / this.#scale;
 		if (this.#flowing)
 			this.#time += passed;
 		const tip = this.#fraction * this.#height;
@@ -156,16 +254,39 @@ export class Fall {
 		this.#drops = this.#drops.filter(drop => drop.age < 0.8);
 	}
 
+	/** How far to the side the waves push what is at this place. */
+	#push(x, y) {
+		let push = 0;
+		for (const wave of this.#waves) {
+			const right = x - wave.x;
+			const down = y - wave.y;
+			const away = right * right + down * down;
+			if (away >= wave.outer || away <= wave.inner)
+				continue;
+			const behind = wave.radius - Math.sqrt(away);
+			push += wave.size * Math.sin(behind / wave.depth * Math.PI) * Math.sin(behind / wave.length * 2 * Math.PI);
+		}
+		return push;
+	}
+
 	#draw() {
 		const context = this.#context;
 		const { water, foam } = this.#colors();
 		const tip = this.#fraction * this.#height;
+		context.setTransform(this.#scale, 0, 0, this.#scale, 0, 0);
 		context.clearRect(0, 0, this.#width, this.#height);
 		context.strokeStyle = water;
+		context.lineJoin = "round";
 		for (const string of this.#strings) {
-			context.globalAlpha = 0.5;
 			context.lineWidth = string.weight;
-			this.#line(string, 0, this.#height);
+			if (string.tones.length > 0) {
+				// Where it was just before, as the eye sees it.
+				context.globalAlpha = 0.22;
+				this.#line(string, 0.012);
+				this.#line(string, 0.024);
+			}
+			context.globalAlpha = 0.62;
+			this.#line(string, 0);
 		}
 		if (tip > 0) {
 			const strength = this.#flowing ? 1 : 0.5;
@@ -173,22 +294,99 @@ export class Fall {
 				// Uneven, as water is.
 				const end = Math.min(this.#height, tip + (thread.phase % 13) - 6);
 				const period = thread.length + thread.gap;
+				const hit = this.#hits(thread.x);
 				context.globalAlpha = thread.light * strength;
-				for (let y = ((thread.phase + this.#time * thread.speed) % period) - thread.length; y < end; y += period) {
-					const part = Math.min(1, (end - y) / thread.length);
-					context.drawImage(this.#streak, 0, 0, 1, 128 * part, thread.x - thread.width / 2, y, thread.width, thread.length * part);
-				}
+				for (let y = ((thread.phase + this.#time * thread.speed) % period) - thread.length; y < end; y += period)
+					this.#water(thread, y, Math.min(end, y + thread.length), hit);
 			}
 			this.#mist(tip, foam, strength);
 		}
+		this.#rings(foam);
 		context.fillStyle = foam;
 		for (const drop of this.#drops) {
 			context.globalAlpha = 0.9 * (1 - drop.age / 0.8);
 			context.beginPath();
-			context.arc(drop.x, drop.y, drop.size, 0, Math.PI * 2);
+			context.arc(drop.x + this.#push(drop.x, drop.y), drop.y, drop.size, 0, Math.PI * 2);
 			context.fill();
 		}
 		context.globalAlpha = 1;
+	}
+
+	/** From where to where waves cross the thread of water at `x`, from top to bottom. */
+	#hits(x) {
+		const hits = [];
+		for (const wave of this.#waves) {
+			const aside = (x - wave.x) ** 2;
+			if (wave.outer <= aside)
+				continue;
+			const far = Math.sqrt(wave.outer - aside);
+			const near = Math.sqrt(Math.max(0, wave.inner - aside));
+			hits.push([wave.y - far, wave.y - near], [wave.y + near, wave.y + far]);
+		}
+		return hits.sort((a, b) => a[0] - b[0]);
+	}
+
+	/** A streak of water from `from` to `to`. Where waves cross it, it is drawn in short pieces that lean with them. */
+	#water(thread, from, to, hits) {
+		const context = this.#context;
+		const piece = this.#piece;
+		const part = (start, end) => {
+			const top = Math.max(0, (start - from) / thread.length);
+			context.drawImage(this.#streak, 0, 128 * top, 1, 128 * (end - start) / thread.length,
+				-thread.width / 2, 0, thread.width, end - start);
+		};
+		let y = from;
+		for (const [start, end] of hits) {
+			if (end <= y)
+				continue;
+			if (start >= to)
+				break;
+			const first = Math.max(y, Math.floor(start / piece) * piece);
+			if (first > y) {
+				context.setTransform(this.#scale, 0, 0, this.#scale, thread.x * this.#scale, y * this.#scale);
+				part(y, first);
+				y = first;
+			}
+			let push = this.#push(thread.x, y);
+			while (y < Math.min(end, to)) {
+				const next = Math.min(to, (Math.floor(y / piece + 0.001) + 1) * piece);
+				const after = this.#push(thread.x, next);
+				context.setTransform(this.#scale, 0, (after - push) / (next - y) * this.#scale, this.#scale,
+					(thread.x + push) * this.#scale, y * this.#scale);
+				part(y, next);
+				y = next;
+				push = after;
+			}
+		}
+		if (y < to) {
+			context.setTransform(this.#scale, 0, 0, this.#scale, thread.x * this.#scale, y * this.#scale);
+			part(y, to);
+		}
+		context.setTransform(this.#scale, 0, 0, this.#scale, 0, 0);
+	}
+
+	/** The waves themselves, barely there: they are mostly seen by what they move. */
+	#rings(foam) {
+		if (this.#waves.length === 0)
+			return;
+		const context = this.#context;
+		// They end softly, not at the edge of the picture.
+		const gradient = context.createLinearGradient(0, 0, this.#width, 0);
+		for (const [at, opacity] of [[0, "00"], [0.2, "ff"], [0.8, "ff"], [1, "00"]])
+			gradient.addColorStop(at, foam + opacity);
+		context.strokeStyle = gradient;
+		for (const wave of this.#waves) {
+			context.lineWidth = Math.max(1, wave.length * 0.06);
+			for (let cycle = 0; cycle < CYCLES; cycle++) {
+				const behind = (cycle + 0.25) * wave.length;
+				if (behind >= wave.radius)
+					break;
+				context.globalAlpha = 0.26 * wave.light * Math.sin(behind / wave.depth * Math.PI);
+				context.beginPath();
+				context.arc(wave.x, wave.y, wave.radius - behind, 0, Math.PI * 2);
+				context.stroke();
+			}
+		}
 	}
 
 	/** Where the water lands. */
@@ -207,23 +405,27 @@ export class Fall {
 		context.restore();
 	}
 
-	#line(string, from, to) {
+	/** @param {number} ago so many seconds before now */
+	#line(string, ago) {
 		const context = this.#context;
+		const tones = string.tones.map(({ n, size, turn, fade }) => {
+			const age = Math.max(0, string.age - ago);
+			return [n * Math.PI / this.#height, size * Math.exp(-fade * age) * Math.cos(turn * age)];
+		});
+		const step = this.#waves.length > 0 ? 3 : 10;
 		context.beginPath();
-		if (string.swing <= 0.05) {
-			context.moveTo(string.x, from);
-			context.lineTo(string.x, to);
-		} else {
-			const now = performance.now() / 1000;
-			for (let y = from; ; y = Math.min(to, y + STEP)) {
-				const x = string.x + Math.sin((y / this.#height) * Math.PI) * string.swing * Math.sin(now * 46 + string.phase);
-				if (y === from)
-					context.moveTo(x, y);
-				else
-					context.lineTo(x, y);
-				if (y >= to)
-					break;
-			}
+		for (let y = 0; ; y = Math.min(this.#height, y + step)) {
+			let x = string.x + this.#push(string.x, y);
+			if (string.held !== null)
+				x += string.held.pull * (y < string.held.y ? y / string.held.y : (this.#height - y) / (this.#height - string.held.y));
+			for (const [bend, size] of tones)
+				x += size * Math.sin(y * bend);
+			if (y === 0)
+				context.moveTo(x, y);
+			else
+				context.lineTo(x, y);
+			if (y >= this.#height)
+				break;
 		}
 		context.stroke();
 	}
