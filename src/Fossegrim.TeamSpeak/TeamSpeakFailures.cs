@@ -42,8 +42,18 @@ internal static class TeamSpeakFailures
 		_ => new(ConnectionFailure.Transient, "The server closed the connection."),
 	};
 
-	public static string TextOf(CommandError error) =>
-		string.IsNullOrEmpty(error.ExtraMessage) ? error.Message : $"{error.Message} ({error.ExtraMessage})";
+	/// <summary>What the server said, with the permission the bot lacks when the server named one.</summary>
+	public static string TextOf(CommandError error)
+	{
+		var text = string.IsNullOrEmpty(error.ExtraMessage) ? error.Message : $"{error.Message} ({error.ExtraMessage})";
+		return error.MissingPermissionId is { } permission and not (TsPermission.undefined or TsPermission.unknown)
+			? $"{text} ({Lacking(permission.ToString())})"
+			: text;
+	}
+
+	/// <summary>The names say what they are: b_ is for yes or no, i_ for a number that has to be high enough.</summary>
+	private static string Lacking(string permission) =>
+		permission.StartsWith("i_", StringComparison.Ordinal) ? $"{permission} is too low" : $"{permission} is missing";
 
 	private static bool IsFloodBan(CommandError error) =>
 		error.Id == TsErrorCode.ban_flooding

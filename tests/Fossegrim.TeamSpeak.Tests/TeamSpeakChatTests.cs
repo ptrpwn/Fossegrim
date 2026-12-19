@@ -162,6 +162,7 @@ public sealed class TeamSpeakChatTests : IAsyncDisposable
 	[Fact]
 	public async Task RefusedDescriptionIsLoggedOncePerConnection()
 	{
+		server.Permissions = ["b_client_modify_own_description"];
 		server.Refused = new HashSet<string> { "clientedit" };
 		await Connect();
 
@@ -169,7 +170,8 @@ public sealed class TeamSpeakChatTests : IAsyncDisposable
 			await Assert.ThrowsAsync<VoiceConnectionException>(() =>
 				connection.SetDescriptionAsync($"Track {track}", TestContext.Current.CancellationToken));
 
-		Assert.Contains("insufficient client permissions", Assert.Single(DescriptionWarnings()));
+		Assert.Contains("insufficient client permissions (b_client_modify_own_description is missing)",
+			Assert.Single(DescriptionWarnings()));
 
 		// The fake server takes one connection only; another one is the next connection as well.
 		await using var next = FakeTeamSpeakServer.Start();

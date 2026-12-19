@@ -72,6 +72,12 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 	/// </summary>
 	public IReadOnlySet<string> Refused { get; set; } = new HashSet<string>();
 
+	/// <summary>
+	/// The names of the permissions, in the order of their numbers from 1 on. What the server refuses is for want of the
+	/// last one. Empty for a server that does not tell them.
+	/// </summary>
+	public IReadOnlyList<string> Permissions { get; set; } = [];
+
 	/// <summary>Every command the client sent, as text, including the one in the handshake.</summary>
 	public IReadOnlyList<string> Commands => commands;
 
@@ -244,7 +250,7 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 				new CommandParameter("client_unique_identifier", parameters["hwid"])));
 			break;
 
-		case "clientmove":
+		case "clientmove" when !Refused.Contains("clientmove"):
 			SendCommand(TsCommand.BuildToString("notifyclientmoved",
 				new CommandParameter("clid", parameters["clid"]),
 				new CommandParameter("reasonid", 0),
@@ -252,7 +258,8 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 			break;
 
 		case "permissionlist":
-			SendCommand(TsCommand.BuildToString("notifypermissionlist", new CommandParameter("group_id_end", 0)));
+			SendCommand(string.Join('|', Permissions.Select(name => $"permname={name} permdesc=")
+				.Prepend($"notifypermissionlist group_id_end={Permissions.Count}")));
 			break;
 
 		case "clientdisconnect":
@@ -277,7 +284,7 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 
 		if (parameters.TryGetValue("return_code", out var returnCode))
 			SendCommand(Refused.Contains(NameOf(command))
-				? $"error id=2568 msg=insufficient\\sclient\\spermissions failed_permid=4 return_code={returnCode}"
+				? $"error id=2568 msg=insufficient\\sclient\\spermissions failed_permid={Math.Max(Permissions.Count, 1)} return_code={returnCode}"
 				: $"error id=0 msg=ok return_code={returnCode}");
 	}
 

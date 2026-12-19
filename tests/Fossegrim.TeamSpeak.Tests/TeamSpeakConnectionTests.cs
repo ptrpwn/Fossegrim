@@ -41,6 +41,31 @@ public sealed class TeamSpeakConnectionTests : IAsyncDisposable
 		Assert.DoesNotContain(server.Commands, command => command.StartsWith("clientmove ", StringComparison.Ordinal));
 	}
 
+	/// <summary>
+	/// The bot tries to join while it is still connecting. It has to know the names of the permissions by then.
+	/// </summary>
+	[Theory]
+	[InlineData("i_channel_join_power", "i_channel_join_power is too low")]
+	[InlineData("b_channel_join_permanent", "b_channel_join_permanent is missing")]
+	public async Task RefusedChannelNamesThePermission(string permission, string problem)
+	{
+		server.Permissions = ["b_serverinstance_help_view", "a_permission_of_a_newer_server", permission];
+		server.Refused = new HashSet<string> { "clientmove" };
+
+		Assert.Equal($"The channel cannot be joined: insufficient client permissions ({problem}).", await Connect("Music"));
+	}
+
+	[Theory]
+	[InlineData]
+	[InlineData("a_permission_of_a_newer_server")]
+	public async Task RefusedChannelIsReportedWithoutThePermissionWhenItsNameIsNotKnown(params string[] permissions)
+	{
+		server.Permissions = permissions;
+		server.Refused = new HashSet<string> { "clientmove" };
+
+		Assert.Equal("The channel cannot be joined: insufficient client permissions.", await Connect("Music"));
+	}
+
 	private async Task<string?> Connect(string channel)
 	{
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);

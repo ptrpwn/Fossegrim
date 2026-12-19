@@ -344,8 +344,10 @@ public sealed partial class TsFullClient : TsBaseFunctions, IAudioActiveProducer
 
 	async partial void ProcessEachChannelListFinished(ChannelListFinished _)
 	{
+		// The server answers in order. With this first, it has told the names of the permissions before it refuses anything.
+		var permissions = PermissionList();
 		await ChannelSubscribeAll();
-		await PermissionList();
+		await permissions;
 	}
 
 	partial void ProcessEachClientConnectionInfoUpdateRequest(ClientConnectionInfoUpdateRequest _)
