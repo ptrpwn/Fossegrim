@@ -1,0 +1,46 @@
+name: Release notes
+
+# The releases on GitHub show the files in release-notes/. A change to one of them on main is taken over here; a new
+# release gets its file from release.yml.
+on:
+  push:
+    branches: [main]
+    paths: ['release-notes/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-notes
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Update the releases whose notes differ
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          releases="$(gh release list --limit 1000 --json tagName --jq '.[].tagName')"
+          for file in release-notes/*.md; do
+            tag="v$(basename "$file" .md)"
+            if ! grep -Fxq -- "$tag" <<< "$releases"; then
+              echo "$tag: not released yet"
+              continue
+            fi
+            shown="$(gh release view "$tag" --json body --jq .body | tr -d '\r')"
+            if [ "$shown" = "$(cat "$file")" ]; then
+              echo "$tag: up to date"
+            else
+              gh release edit "$tag" --notes-file "$file"
+              echo "$tag: updated"
+            fi
+          done

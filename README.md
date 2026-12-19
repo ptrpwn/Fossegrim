@@ -79,7 +79,7 @@ scripts/package.sh
 
 `scripts/package.sh` writes the downloads for linux-x64 and linux-arm64 with their checksums to `dist/`. To try the server without installing it: `dotnet run --project src/Fossegrim.Server -- --data-dir /tmp/fossegrim --listen 127.0.0.1:5480`.
 
-A release is a tag `vX.Y.Z` on `main` that matches `version.txt`. GitHub Actions then tests, builds and publishes it.
+A release is a tag `vX.Y.Z` on `main` that matches `version.txt`, with its notes in `release-notes/X.Y.Z.md`. GitHub Actions then tests, builds and publishes it. Later changes to the notes on `main` are taken over as well.
 
 ## Credits and license
 
