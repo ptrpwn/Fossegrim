@@ -19,7 +19,7 @@ At the end it prints something like this:
 Fossegrim runs as a service now and starts with the system.
 Web interface: http://musicbox:5480/
 Name:          admin
-Password:      7hwt-rfs7-t5mu-gvnd   It is shown only this once; change it in the settings.
+Password:      xxxx-xxxx-xxxx-xxxx   It is shown only this once; change it in the settings.
 ```
 
 Open the address, sign in, and enter the address of your TeamSpeak server, a name for the bot and its channel.
