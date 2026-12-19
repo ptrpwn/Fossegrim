@@ -2,52 +2,86 @@
 
 > *In Norwegian folklore, the Fossegrim is a water spirit living beneath waterfalls who plays the fiddle so beautifully that trees dance – and who will play for anyone who asks.*
 
-**Fossegrim is a music bot for TeamSpeak.** It joins your channel as its own client, plays YouTube (and other) links you send it in chat and handles them in a queue.
+**A music bot for TeamSpeak that runs on a server.** It joins your channel, plays YouTube links and searches from the chat, and keeps a playlist. It runs as a systemd service and is set up in the browser; there is no app to install or to pair.
 
-> [!WARNING]
-> **Early development.** Expect breaking changes until `v1.0.0`.
+This is a changed version of [Fossegrim by CherryB3rry](https://github.com/CherryB3rry/Fossegrim), which has a desktop app instead of the web interface. [What is different](#what-is-different-from-the-original) is listed below.
 
-## Goals
+## Install
 
-- Modern .NET (10+) codebase, native on Linux, Windows and macOS
-- Bot server that runs headless, plus a desktop app (Avalonia) as client
-- Simple setup without editing config files by hand
-- Secure by default
-
-## Building
-
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download), `ffmpeg` and [`yt-dlp`](https://github.com/yt-dlp/yt-dlp).
+On a Linux with systemd (x64 or arm64), with the download from the [releases](../../releases):
 
 ```bash
-git clone --recurse-submodules https://github.com/CherryB3rry/Fossegrim.git
+tar -xzf fossegrim-*-linux-x64.tar.gz
+cd fossegrim-*-linux-x64
+sudo ./install.sh
+```
+
+It installs ffmpeg and Deno if they are missing, starts the service, and prints the address of the web interface and its password. Open `http://<your server>:5480/`, sign in, and enter the address of your TeamSpeak server. [INSTALL.md](INSTALL.md) has the details: options, HTTPS, updates, and coming from the original.
+
+## Commands in the TeamSpeak chat
+
+Written into the channel of the bot, or to the bot as a private message.
+
+| Command | What it does | Also |
+| --- | --- | --- |
+| `!play <link or words>` | Plays it now. The playlist goes on afterwards | `!p` |
+| `!add <link or words>` | Adds it to the end of the playlist. A link to a YouTube playlist adds all its tracks | `!a` |
+| `!playnext <link or words>` | Plays it after the current track | `!insert` |
+| `!search <words>` | Shows what YouTube finds. Then `!play 2` or `!add 2` takes the second one | `!find` |
+| `!next` | Plays the next track of the playlist | `!skip`, `!n` |
+| `!previous` | Goes back to the track before | `!prev`, `!back` |
+| `!pause`, `!resume` | Hold the track, and go on | `!unpause` |
+| `!stop` | Ends the music and keeps the playlist. `!play` goes on | |
+| `!playlist` | What plays and what comes next. `!playlist 2` shows the second page | `!queue`, `!list` |
+| `!np` | What is playing, with its link | `!song` |
+| `!seek 1:30` | Goes to a position. `!seek +30` and `!seek -10` go on or back | |
+| `!volume 40` | From 0 to 100. `!volume +10` and `!volume -10` change it | `!vol`, `!v` |
+| `!repeat one` | Repeats this track. Also `!repeat all` and `!repeat off` | `!loop` |
+| `!jump 3` | Plays number 3 of the playlist now | `!goto` |
+| `!remove 3` | Takes number 3 out of the playlist | `!rm`, `!delete` |
+| `!move 5 1` | Makes number 5 the first one | `!mv` |
+| `!shuffle` | Puts the playlist into a random order | `!mix` |
+| `!clear` | Empties the playlist. The current track plays on | |
+| `!history` | What played before | |
+| `!come`, `!home` | The bot comes into your channel, and goes back to its own | `!join`, `!leave` |
+| `!help` | All commands in short. `!help play` tells more about one | `!commands` |
+
+At first everyone in the channel of the bot may use all of them. The settings can limit that to chosen server groups and users; all others may then still add to the playlist, if you let them. The bot answers in English or German.
+
+## The web interface
+
+It shows what plays and what comes next, live. You can search, add, play, skip, go to a position, sort the playlist with the mouse or the keyboard, set the volume, and see what played before. The settings hold the bots, who may control them in chat, and the programs on the server. It works on a phone as well.
+
+There is one password for it. Keep the port inside your network, or put HTTPS in front of it: see [INSTALL.md](INSTALL.md#https-and-the-internet).
+
+## What is different from the original
+
+- No desktop app, no pairing, no devices: the server has its own web interface with a password.
+- Linux with systemd only, as one program file.
+- `!play` plays at once instead of adding to the queue; `!add` adds. New: `!playnext`, `!search`, `!previous`, `!jump`, `!move`, `!shuffle`, `!clear`, `!seek`, `!repeat`, `!history`, `!np` and the short forms.
+- What played before is kept as part of the playlist, so that going back works, also after a restart.
+
+Bots and settings of the original 0.13 are taken over.
+
+## Build
+
+Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+```bash
+git clone --recurse-submodules <address of this repository>
 cd Fossegrim
 dotnet test --solution Fossegrim.slnx
+scripts/package.sh
 ```
 
-The downloads of a release are built on any system with:
+`scripts/package.sh` writes the downloads for linux-x64 and linux-arm64 with their checksums to `dist/`. To try the server without installing it: `dotnet run --project src/Fossegrim.Server -- --data-dir /tmp/fossegrim --listen 127.0.0.1:5480`.
 
-```bash
-dotnet run --project tools/Fossegrim.Release -c Release
-```
+A release is a tag `vX.Y.Z` on `main` that matches `version.txt`. GitHub Actions then tests, builds and publishes it.
 
-It publishes the app with its server for linux-x64, linux-arm64, win-x64, osx-x64 and osx-arm64 and writes a server package and an app package per platform, plus `SHA256SUMS.txt`, to `dist/`. Options go after `--`: `--runtime <rid>` (repeatable) builds only some platforms, `--output <directory>` writes elsewhere. It uploads nothing.
+## Credits and license
 
-## Releases
+Fossegrim was made by [CherryB3rry and the Fossegrim contributors](https://github.com/CherryB3rry/Fossegrim), on the basis of [TS3AudioBot](https://github.com/Splamy/TS3AudioBot) by Splamy and its contributors. The Git history of both is in this repository.
 
-Releases are built for Linux, Windows and macOS from version tags (`vX.Y.Z`) and published on the [Releases page](../../releases). Versions follow [Semantic Versioning](https://semver.org/).
-
-[INSTALL.md](INSTALL.md), which every download contains, explains the installation on a PC and on a server.
-
-## Contributing
-
-Issues and pull requests are welcome. Fork the repository, create a branch and open a PR against `main`. All PRs need passing CI. See the [PR template](.github/pull_request_template.md).
-
-Security issues: please see [SECURITY.md](SECURITY.md) – do not open public issues for them.
-
-## Credits & License
-
-Fossegrim is based on **[TS3AudioBot](https://github.com/Splamy/TS3AudioBot)** by Splamy and the TS3AudioBot contributors. Its full Git history is preserved in this repository. Many thanks to everyone who built it.
-
-Fossegrim is licensed under the **[Open Software License 3.0](LICENSE)** (OSL-3.0), like the original project. See [NOTICE](NOTICE) and [LICENSE_COMPLETE](LICENSE_COMPLETE) for attribution and third-party licenses. The original README is in the [TS3AudioBot repository](https://github.com/Splamy/TS3AudioBot#readme).
+It is licensed under the [Open Software License 3.0](LICENSE) (OSL-3.0), like both originals. [NOTICE](NOTICE) says what was changed, and [LICENSE_COMPLETE](LICENSE_COMPLETE) lists the third-party components with their licenses.
 
 TeamSpeak is a registered trademark of TeamSpeak Systems GmbH. Fossegrim is not affiliated with or endorsed by TeamSpeak Systems.

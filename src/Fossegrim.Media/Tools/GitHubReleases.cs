@@ -1,19 +1,17 @@
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Fossegrim.Media.Tools;
 
 /// <summary>
-/// The official releases of yt-dlp on GitHub. Only files of yt-dlp's own releases are fetched, whatever the answers of
-/// GitHub name. Sends nothing about the server or its users.
+/// The official releases of yt-dlp on GitHub. Only files of yt-dlp's own releases are fetched. Sends nothing about the server or its users.
 /// </summary>
 public sealed partial class GitHubReleases : IDisposable
 {
-	private const string LatestRelease = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
+	private const string LatestRelease = "https://github.com/yt-dlp/yt-dlp/releases/latest";
+	private const string Release = "https://github.com/yt-dlp/yt-dlp/releases/tag/";
 	private const string Downloads = "https://github.com/yt-dlp/yt-dlp/releases/download/";
 	private const string ChecksumFile = "SHA2-256SUMS";
 
@@ -30,40 +28,42 @@ public sealed partial class GitHubReleases : IDisposable
 	{
 		this.time = time;
 		http = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
-		// GitHub refuses requests without one.
 		http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Fossegrim", null));
 	}
 
+	/// <summary>
+	/// Follows the link to the latest release, whose address ends with its version. GitHub's API would tell it too, but
+	/// answers only a few requests an hour for all computers behind one address.
+	/// </summary>
 	/// <exception cref="ToolDownloadException">GitHub cannot be reached or gave an answer that cannot be used.</exception>
 	internal async Task<YtDlpRelease> LatestAsync(CancellationToken cancellationToken)
 	{
-		using var request = new HttpRequestMessage(HttpMethod.Get, LatestRelease);
-		request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-		var answer = await ReadAsync(request, cancellationToken);
-		JsonRelease release;
+		using var timeout = new CancellationTokenSource(AnswerTimeout, time);
+		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
+		using var request = new HttpRequestMessage(HttpMethod.Head, LatestRelease);
 		try
 		{
-			release = JsonSerializer.Deserialize<JsonRelease>(answer) ?? throw new JsonException();
+			using var response = await SendAsync(request, cancellation.Token);
+			var address = response.RequestMessage?.RequestUri?.AbsoluteUri ?? "";
+			if (!address.StartsWith(Release, StringComparison.Ordinal) || !VersionPattern().IsMatch(address[Release.Length..]))
+				throw new ToolDownloadException("GitHub does not say which release is the latest.");
+			return new YtDlpRelease(address[Release.Length..]);
 		}
-		catch (JsonException)
+		catch (OperationCanceledException) when (timeout.IsCancellationRequested)
 		{
-			throw new ToolDownloadException("GitHub's answer about the latest release cannot be read.");
+			throw new ToolDownloadException($"GitHub did not answer within {AnswerTimeout.TotalSeconds:0} seconds.");
 		}
-		if (release.TagName is not { } version || !VersionPattern().IsMatch(version))
-			throw new ToolDownloadException("The latest release has no version.");
-		var assets = new Dictionary<string, Uri>(StringComparer.Ordinal);
-		foreach (var asset in release.Assets ?? [])
-			if (asset.Name is { } name && asset.Address is { } address
-				&& Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.AbsoluteUri == $"{Downloads}{version}/{name}")
-				assets[name] = uri;
-		return new YtDlpRelease(version, assets);
+		catch (Exception e) when (e is HttpRequestException or IOException)
+		{
+			throw new ToolDownloadException($"GitHub cannot be reached: {e.Message}");
+		}
 	}
 
 	/// <summary>The SHA-256 checksum that the release lists for one of its files, in lower case.</summary>
 	/// <exception cref="ToolDownloadException">There is no checksum for it, or it cannot be fetched.</exception>
 	internal async Task<string> ChecksumAsync(YtDlpRelease release, string asset, CancellationToken cancellationToken)
 	{
-		using var request = new HttpRequestMessage(HttpMethod.Get, release.AddressOf(ChecksumFile));
+		using var request = new HttpRequestMessage(HttpMethod.Get, AddressOf(release, ChecksumFile));
 		var checksums = await ReadAsync(request, cancellationToken);
 		// GNU coreutils: "<64 hex digits>  <name>", or with "*" before the name for binary mode.
 		foreach (var line in checksums.Split('\n', StringSplitOptions.TrimEntries))
@@ -79,7 +79,7 @@ public sealed partial class GitHubReleases : IDisposable
 	{
 		using var timeout = new CancellationTokenSource(DownloadTimeout, time);
 		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
-		using var request = new HttpRequestMessage(HttpMethod.Get, release.AddressOf(asset));
+		using var request = new HttpRequestMessage(HttpMethod.Get, AddressOf(release, asset));
 		try
 		{
 			using var response = await SendAsync(request, cancellation.Token);
@@ -117,6 +117,8 @@ public sealed partial class GitHubReleases : IDisposable
 	}
 
 	public void Dispose() => http.Dispose();
+
+	private static string AddressOf(YtDlpRelease release, string asset) => $"{Downloads}{release.Version}/{asset}";
 
 	private async Task<string> ReadAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 	{
@@ -164,34 +166,10 @@ public sealed partial class GitHubReleases : IDisposable
 
 	[GeneratedRegex(@"^(?<hash>[0-9a-fA-F]{64}) [ *](?<name>\S+)$")]
 	private static partial Regex ChecksumLine();
-
-	private sealed class JsonRelease
-	{
-		[JsonPropertyName("tag_name")]
-		public string? TagName { get; set; }
-
-		[JsonPropertyName("assets")]
-		public List<JsonAsset>? Assets { get; set; }
-	}
-
-	private sealed class JsonAsset
-	{
-		[JsonPropertyName("name")]
-		public string? Name { get; set; }
-
-		[JsonPropertyName("browser_download_url")]
-		public string? Address { get; set; }
-	}
 }
 
 /// <param name="Version">The tag of the release, which is also what <c>yt-dlp --version</c> prints.</param>
-/// <param name="Assets">The files of the release by name, each at its place in yt-dlp's releases.</param>
-internal sealed record YtDlpRelease(string Version, IReadOnlyDictionary<string, Uri> Assets)
-{
-	public Uri AddressOf(string asset) => Assets.TryGetValue(asset, out var address)
-		? address
-		: throw new ToolDownloadException($"The release {Version} has no file {asset}.");
-}
+internal sealed record YtDlpRelease(string Version);
 
 /// <summary>A release of a tool could not be fetched or was not what it should be.</summary>
 internal sealed class ToolDownloadException(string message) : Exception(message);

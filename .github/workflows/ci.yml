@@ -19,12 +19,7 @@ env:
 
 jobs:
   build:
-    name: build (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,15 +39,5 @@ jobs:
       - name: Test
         run: dotnet test --solution Fossegrim.slnx -c Release --no-build
 
-  # Single required status check for branch protection.
-  # Add new jobs to `needs` instead of touching the ruleset.
-  ci-ok:
-    name: ci-ok
-    if: always()
-    needs: [build]
-    runs-on: ubuntu-latest
-    steps:
-      - name: All CI jobs succeeded
-        env:
-          RESULT: ${{ needs.build.result }}
-        run: test "$RESULT" = "success"
+      - name: Build the downloads
+        run: scripts/package.sh

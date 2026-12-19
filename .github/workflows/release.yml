@@ -1,6 +1,6 @@
 name: Release
 
-# Triggered by pushing a version tag, e.g. `git tag v0.14.0 && git push origin v0.14.0`.
+# Triggered by pushing a version tag, e.g. `git tag v1.1.0 && git push origin v1.1.0`.
 # The tag must match version.txt and point to a commit on main.
 on:
   push:
@@ -59,9 +59,9 @@ jobs:
       - name: Test
         run: dotnet test --solution Fossegrim.slnx -c Release
 
-      # The same command builds a release locally (see README.md): every platform, packages and SHA256SUMS.txt in dist/.
+      # The same command builds a release locally (see README.md).
       - name: Build the downloads
-        run: dotnet run --project tools/Fossegrim.Release -c Release -- --output dist
+        run: scripts/package.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -72,8 +72,6 @@ jobs:
   publish:
     needs: [verify, build]
     runs-on: ubuntu-latest
-    # Requires manual approval (configured as environment protection rule).
-    environment: release
     permissions:
       contents: write
     steps:

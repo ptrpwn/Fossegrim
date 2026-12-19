@@ -27,8 +27,10 @@ internal sealed partial class Bot
 	// The start of the current item that is under way; null when none is.
 	private TrackStart? starting;
 
-	// The stream of the current item since it was opened, for a jump to another position; null before.
-	private ItemStream? currentStream;
+	// The streams of the items that played last, the last one last: for a jump to another position, and for going back.
+	private readonly List<ItemStream> usedStreams = [];
+
+	private const int MaxUsedStreams = 20;
 
 	// The stream of the item that plays next, got while the current one plays, so that it starts at once; null when none
 	// is being got.
@@ -307,7 +309,10 @@ internal sealed partial class Bot
 			return;
 		}
 		starting = null;
-		currentStream = stream;
+		usedStreams.RemoveAll(used => used.Item == stream.Item);
+		usedStreams.Add(stream);
+		if (usedStreams.Count > MaxUsedStreams)
+			usedStreams.RemoveAt(0);
 		playing = source;
 		playingFrom = start.From;
 		Audio.Play(source);
@@ -480,7 +485,6 @@ internal sealed partial class Bot
 				early = fetched;
 				nextStream = null;
 			}
-			currentStream = null;
 			Change(state with { Queue = queue.RemoveAt(0), Played = played });
 			Start(next, TimeSpan.Zero, early);
 			return;
@@ -504,8 +508,7 @@ internal sealed partial class Bot
 	}
 
 	/// <summary>The stream the item played from last, while it is young enough to be used again.</summary>
-	private ItemStream? KnownStreamOf(QueueItem item) =>
-		currentStream is { } stream && stream.Fits(item.Id, time) ? stream : null;
+	private ItemStream? KnownStreamOf(QueueItem item) => usedStreams.Find(stream => stream.Fits(item.Id, time));
 
 	/// <summary>
 	/// Gets the stream of the item that plays next while the current one plays, so that a skip or the end of the current
@@ -520,7 +523,8 @@ internal sealed partial class Bot
 			fetched.Cancel();
 			nextStream = null;
 		}
-		if (nextStream is null && state.Player.State == PlayerState.Playing && next is { IsResolved: true })
+		if (nextStream is null && state.Player.State == PlayerState.Playing && next is { IsResolved: true }
+			&& KnownStreamOf(next) is null)
 			nextStream = FetchStream(next);
 	}
 
@@ -569,7 +573,6 @@ internal sealed partial class Bot
 	{
 		CancelStart();
 		StopAudio();
-		currentStream = null;
 		Change(state with { Queue = queue, Played = played, Player = state.Player.ToIdle() });
 		Describe("");
 	}

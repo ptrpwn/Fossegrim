@@ -69,18 +69,6 @@ public sealed class ToolManagerTests : IAsyncDisposable
 	}
 
 	[Fact]
-	public async Task ReleaseIsAskedForAsGitHubWantsIt()
-	{
-		gitHub.Release(Version, Program);
-
-		await Check();
-
-		var request = gitHub.Requests[0];
-		Assert.Equal("application/vnd.github+json", Assert.Single(request.Headers.Accept).MediaType);
-		Assert.NotEmpty(request.Headers.UserAgent);
-	}
-
-	[Fact]
 	public async Task DownloadWithAnotherChecksumIsRejected()
 	{
 		// The recorded checksum belongs to the real program, not to the few bytes served here.
@@ -103,17 +91,33 @@ public sealed class ToolManagerTests : IAsyncDisposable
 		Assert.DoesNotContain($"https://github.com/yt-dlp/yt-dlp/releases/download/{Version}/yt-dlp_linux", gitHub.RequestedAddresses);
 	}
 
-	[Fact]
-	public async Task ProgramFromAnywhereElseIsNeverDownloaded()
+	[Theory]
+	[InlineData("https://example.com/yt-dlp/yt-dlp/releases/tag/2026.11.23")]
+	[InlineData("https://github.com/yt-dlp/yt-dlp/releases")]
+	[InlineData("https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23/../../../../../else")]
+	[InlineData("https://github.com/yt-dlp/yt-dlp/releases/tag/nightly")]
+	public async Task NothingIsDownloadedWithoutAReleaseOfYtDlp(string latest)
 	{
 		gitHub.Release(Version, Program);
-		gitHub.Answer(FakeGitHub.LatestRelease, () => FakeGitHub.Text(
-			$$"""{"tag_name":"{{Version}}","assets":[{"name":"yt-dlp_linux","browser_download_url":"https://example.com/yt-dlp_linux"},{"name":"SHA2-256SUMS","browser_download_url":"https://example.com/SHA2-256SUMS"}]}"""));
+		gitHub.Redirect(FakeGitHub.LatestRelease, latest);
 
 		await Check();
 
 		Assert.Equal([FakeGitHub.LatestRelease], gitHub.RequestedAddresses);
 		Assert.Equal(new ToolStatus(ToolState.Missing, null), manager.Status.YtDlp);
+	}
+
+	/// <summary>Such as when the server starts before the network does.</summary>
+	[Fact]
+	public async Task DownloadThatFailedIsTriedAgainSoon()
+	{
+		manager.Start();
+		await Until(() => manager.Status.YtDlp.State == ToolState.Missing);
+
+		gitHub.Release(Version, Program);
+		clock.Advance(ToolManager.RetryInterval);
+
+		await Until(() => manager.Status.YtDlp.Version == Version);
 	}
 
 	[Fact]

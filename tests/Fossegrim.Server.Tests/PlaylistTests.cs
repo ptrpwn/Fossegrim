@@ -125,6 +125,30 @@ public sealed class PlaylistTests : PlayerTest
 		await Shows(bot, played: [ZooTitle], current: NextTitle, queue: [ThirdTitle]);
 	}
 
+	/// <summary>Asking for a stream takes seconds, and the bot had one just before.</summary>
+	[Fact]
+	public async Task GoingBackAndForthUsesTheStreamsOfBefore()
+	{
+		var (server, bot) = await StartWithBot();
+		await Playing(server, bot);
+		await Queued(server, bot, Next, NextTitle);
+		using (await bot.Player("skip", new { currentItemId = (await bot.State()).Player.Current!.Id }))
+			await Starts(server, bot, NextTitle);
+		var asked = server.Media.Streamed.Count;
+
+		using (await bot.Player("previous"))
+			await Starts(server, bot, ZooTitle);
+		using (await bot.Player("skip", new { currentItemId = (await bot.State()).Player.Current!.Id }))
+			await Starts(server, bot, NextTitle);
+		Assert.Equal(asked, server.Media.Streamed.Count);
+
+		// Their addresses expire.
+		Clock.Advance(TimeSpan.FromHours(1));
+		using (await bot.Player("previous"))
+			await Starts(server, bot, ZooTitle);
+		Assert.Contains(Zoo, server.Media.Streamed.Skip(asked).Select(track => track.Link));
+	}
+
 	[Fact]
 	public async Task PreviousWithNothingBeforeItIsRefused()
 	{

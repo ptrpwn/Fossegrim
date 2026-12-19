@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="light dark">
+	<title>Fossegrim</title>
+	<link rel="icon" href="/icon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="/style.css">
+	<link rel="modulepreload" href="/server.js">
+	<link rel="modulepreload" href="/page.js">
+	<link rel="modulepreload" href="/fall.js">
+	<link rel="modulepreload" href="/settings.js">
+	<script type="module" src="/app.js"></script>
+</head>
+<body>
+	<svg class="sprite" aria-hidden="true">
+		<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></symbol>
+		<symbol id="i-pause" viewBox="0 0 24 24"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></symbol>
+		<symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+		<symbol id="i-next" viewBox="0 0 24 24"><path d="M5 5.5v13l10-6.5zM16.5 5.5H19v13h-2.5z"/></symbol>
+		<symbol id="i-previous" viewBox="0 0 24 24"><path d="M19 5.5v13L9 12zM5 5.5h2.5v13H5z"/></symbol>
+		<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 6l6.5 7-1.5 1.4-4-4.3V19h-2v-8.9l-4 4.3L5.5 13z"/></symbol>
+		<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 18l6.5-7-1.5-1.4-4 4.300V5h-2v8.900l-4-4.300L5.5 11z"/></symbol>
+		<symbol id="i-remove" viewBox="0 0 24 24"><path d="M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.400L12 13.4 6.4 19 5 17.6 10.6 12 5 6.400z"/></symbol>
+		<symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 19V5L7.5 9.500zM14.5 8.200v7.600a4.2 4.2 0 0 0 0-7.600z"/></symbol>
+	</svg>
+
+	<main id="login" class="login" hidden>
+		<canvas class="strings" aria-hidden="true"></canvas>
+		<form id="login-form">
+			<h1>Fossegrim</h1>
+			<p>The spirit that plays the fiddle under the waterfall, and the music in your TeamSpeak.</p>
+			<label for="login-password">Password</label>
+			<input id="login-password" name="password" type="password" autocomplete="current-password" required>
+			<button class="primary">Sign in</button>
+			<p id="login-problem" class="problem" role="alert"></p>
+		</form>
+	</main>
+
+	<div id="app" class="app" hidden>
+		<section id="now" class="now" aria-label="Now playing">
+			<div id="seek" class="seek" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Position in the track" aria-valuemin="0">
+				<canvas class="strings" aria-hidden="true"></canvas>
+				<output id="elapsed" class="elapsed" aria-hidden="true"></output>
+				<span id="length" class="length" aria-hidden="true"></span>
+			</div>
+			<div class="now-content">
+				<div class="bot">
+					<span id="bot-name"></span>
+					<p id="bot-state"></p>
+					<button id="connection" class="on-rock"></button>
+				</div>
+				<div class="track">
+					<h1 id="title"></h1>
+					<p id="requester"></p>
+				</div>
+				<div class="controls">
+					<div class="transport">
+						<button id="previous" class="icon" aria-label="Previous track"><svg><use href="#i-previous"/></svg></button>
+						<button id="toggle" class="icon large"><svg><use href="#i-play"/></svg></button>
+						<button id="next" class="icon" aria-label="Next track"><svg><use href="#i-next"/></svg></button>
+						<button id="stop" class="icon" aria-label="Stop"><svg><use href="#i-stop"/></svg></button>
+					</div>
+					<label class="volume">
+						<svg aria-hidden="true"><use href="#i-volume"/></svg>
+						<span class="hidden-label">Volume</span>
+						<input id="volume" type="range" min="0" max="100">
+						<output id="volume-value" for="volume"></output>
+					</label>
+					<label class="repeat">Repeat
+						<select id="repeat">
+							<option value="off">nothing</option>
+							<option value="one">this track</option>
+							<option value="all">the playlist</option>
+						</select>
+					</label>
+				</div>
+			</div>
+		</section>
+
+		<main class="rest">
+			<nav aria-label="Pages">
+				<a href="#playlist">Playlist</a>
+				<a href="#commands">Chat commands</a>
+				<a href="#settings">Settings</a>
+			</nav>
+			<div id="notices"></div>
+			<div id="view"></div>
+		</main>
+	</div>
+
+	<div id="toasts" class="toasts" role="status"></div>
+	<noscript>Fossegrim needs JavaScript in your browser.</noscript>
+</body>
+</html>

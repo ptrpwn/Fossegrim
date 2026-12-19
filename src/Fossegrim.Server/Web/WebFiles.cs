@@ -44,7 +44,7 @@ internal static class WebFiles
 			var content = memory.ToArray();
 			var tag = new EntityTagHeaderValue($"\"{Convert.ToHexStringLower(SHA256.HashData(content))[..16]}\"");
 			var file = name[Prefix.Length..];
-			app.MapGet(file == "index.html" ? "/" : $"/{file}", (HttpContext context) =>
+			app.MapMethods(file == "index.html" ? "/" : $"/{file}", [HttpMethods.Get, HttpMethods.Head], (HttpContext context) =>
 			{
 				// The browser asks each time whether its copy is still right, so that an update of the server shows at once.
 				context.Response.Headers.CacheControl = "no-cache";

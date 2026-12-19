@@ -141,7 +141,7 @@ internal sealed class TeamSpeakSession
 		Task.FromResult<IReadOnlyList<VoiceUser>>([.. client.Book.Clients.Values
 			.Where(user => user.Id != client.ClientId && user.ClientType == ClientType.Full && user.Uid is not null)
 			.Select(user => new VoiceUser(user.Uid!.Value.Value, user.Name))
-			.OrderBy(user => user.Nickname, StringComparer.CurrentCultureIgnoreCase)
+			.OrderBy(user => user.Nickname, StringComparer.OrdinalIgnoreCase)
 			.ThenBy(user => user.UniqueId, StringComparer.Ordinal)
 			.DistinctBy(user => user.UniqueId)]));
 

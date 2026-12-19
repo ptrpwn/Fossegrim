@@ -8,11 +8,15 @@ namespace Fossegrim.Media.Tools;
 
 /// <summary>
 /// Finds yt-dlp, ffmpeg and Deno, keeps the server's own yt-dlp up to date, and tells <see cref="MediaTools"/> what to
-/// use. Checks on start, once a day, when the settings change, and at once when yt-dlp turns out to be too old.
+/// use. Checks on start, once a day, soon again while there is no yt-dlp, when the settings change, and at once when
+/// yt-dlp turns out to be too old.
 /// </summary>
 public sealed partial class ToolManager : IMediaToolSwitch, IAsyncDisposable
 {
 	public static readonly TimeSpan CheckInterval = TimeSpan.FromDays(1);
+
+	/// <summary>The time until the next check while there is no yt-dlp, without which the bots can play nothing.</summary>
+	public static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(10);
 
 	/// <summary>The oldest Deno that yt-dlp takes.</summary>
 	public static readonly Version MinimumDeno = new(2, 3, 0);
@@ -123,16 +127,17 @@ public sealed partial class ToolManager : IMediaToolSwitch, IAsyncDisposable
 	{
 		while (!cancellationToken.IsCancellationRequested)
 		{
-			// Both are set up before the check, so that what happens during it leads to the next one.
+			// All are set up before the check, so that what happens during it leads to the next one.
 			Task woken;
 			lock (gate)
 				woken = wake.Task;
 			using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			var nextDay = Task.Delay(CheckInterval, time, waiting.Token);
+			var soon = Task.Delay(RetryInterval, time, waiting.Token);
 			try
 			{
 				await CheckAsync(cancellationToken);
-				await Task.WhenAny(nextDay, woken);
+				await Task.WhenAny(Status.YtDlp.State == ToolState.Missing ? soon : nextDay, woken);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{

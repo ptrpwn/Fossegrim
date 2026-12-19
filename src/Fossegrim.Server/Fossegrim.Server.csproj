@@ -12,6 +12,8 @@
         <!-- The web interface is embedded below, and the server does not run in IIS. -->
         <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
         <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
+        <!-- Nothing here depends on a culture. Otherwise .NET would want the library ICU on the system. -->
+        <InvariantGlobalization>true</InvariantGlobalization>
     </PropertyGroup>
 
     <!--

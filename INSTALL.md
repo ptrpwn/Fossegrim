@@ -1,212 +1,114 @@
 # Installing Fossegrim
 
-Fossegrim has two parts: the **server**, which is the bot and connects to TeamSpeak, and the **app**, with which you
-control it. The app comes with the server. On your own PC you download only the app; it runs the server in the
-background. On a server without a screen you install only the server, and pair the app on your PC with it.
+Fossegrim runs on Linux with systemd, on x64 and arm64. A small machine is enough; the server needs about 250 MB of memory.
 
-## The downloads
+## Install
 
-Every release has these files, for `<version>` and the system:
+Download `fossegrim-<version>-linux-x64.tar.gz`, or `linux-arm64` for a Raspberry Pi and the like, and `SHA256SUMS.txt`. Then:
 
-| File | What it is |
-|---|---|
-| `fossegrim-<version>-win-x64.zip` | The app for Windows, with the server |
-| `fossegrim-<version>-osx-arm64.tar.gz` | The app for macOS on Apple silicon (M1 and newer), with the server |
-| `fossegrim-<version>-osx-x64.tar.gz` | The app for macOS on Intel, with the server |
-| `fossegrim-<version>-linux-x64.tar.gz` | The app for Linux on x64, with the server |
-| `fossegrim-<version>-linux-arm64.tar.gz` | The app for Linux on ARM64, with the server |
-| `fossegrim-server-<version>-<system>.tar.gz` (`.zip` for Windows) | The server alone, for the same systems; also for a Raspberry Pi with a 64-bit system (`linux-arm64`) |
-| `SHA256SUMS.txt` | The SHA-256 checksums of all files above |
-
-Each program has the .NET runtime in it; nothing else of .NET has to be installed.
-
-### Checking a download
-
-`SHA256SUMS.txt` lists the checksum of every file. In the folder with the downloads:
-
-```text
+```bash
 sha256sum --check --ignore-missing SHA256SUMS.txt
+tar -xzf fossegrim-*-linux-x64.tar.gz
+cd fossegrim-*-linux-x64
+sudo ./install.sh
 ```
 
-On macOS, `shasum -a 256 --check --ignore-missing SHA256SUMS.txt`. On Windows, in PowerShell,
-`Get-FileHash fossegrim-<version>-win-x64.zip` prints the checksum to compare with the line in `SHA256SUMS.txt`.
-
-## What has to be there
-
-On the machine the server runs on, which is your PC in desktop mode:
-
-- **ffmpeg**. Windows: `winget install Gyan.FFmpeg`, macOS: `brew install ffmpeg`, Linux: from the package manager
-  of the system, for example `sudo apt install ffmpeg`. The server finds it on the search path.
-- **Deno** 2.3.0 or newer, which yt-dlp uses to run the JavaScript of YouTube. Windows: `winget install DenoLand.Deno`,
-  macOS: `brew install deno`, Linux: from the package manager or [deno.com](https://deno.com). Without it YouTube
-  works with fewer formats for now. For a service see [Deno and the service](#deno-and-the-service).
-- yt-dlp is not needed: the server downloads the official release itself and keeps it up to date.
-
-The setup wizard of the app shows what is missing.
-
-## On your PC
-
-1. Download the app for your system and unpack it.
-2. Start it:
-   - **Windows:** `fossegrim.exe` in the unpacked folder.
-   - **macOS:** move `Fossegrim.app` to the folder Applications and open it there.
-   - **Linux:** `./fossegrim` in the unpacked folder.
-3. The first start shows a warning, because the builds are not signed; see
-   [The warning on the first start](#the-warning-on-the-first-start).
-4. The app starts the server in the background, pairs with it by itself and opens the setup wizard.
-
-Keep the folder `server` next to the app (on macOS it is inside `Fossegrim.app`): the app runs the server from there.
-The server keeps running when the app is closed; **Stop server** in the app ends it, and with
-**Stop server when the app closes** closing the app ends it too. **Start bot when I log in** starts it with your login. The server on your PC is reachable from this PC only, so the firewall needs no change.
-
-To control a bot on another machine instead, choose **Pair with a bot on another machine** and paste the pairing link
-that the server there printed.
-
-To update, replace the folder (on macOS `Fossegrim.app`) with the new one. The data of the server and of the app is
-kept elsewhere and stays.
-
-## The warning on the first start
-
-The builds of Fossegrim are not code-signed, so Windows and macOS do not know who made them and warn before the
-first start.
-
-**Windows** shows "Windows protected your PC". Choose **More info**, then **Run anyway**. Windows asks once.
-
-**macOS** says that Apple could not verify that "Fossegrim" is free of malware. Choose **Done** (not **Move to
-Trash**), then:
-
-1. Open System Settings > Privacy & Security.
-2. Under Security, Fossegrim is named as blocked. Choose **Open Anyway** and confirm with your password.
-
-On macOS 14 and older it is enough to Control-click `Fossegrim.app`, choose **Open** and confirm. If macOS says
-instead that Fossegrim "is damaged and can't be opened", it is the same check of a download without a signature;
-remove the mark of the download in the Terminal, then open the app again:
+At the end it prints something like this:
 
 ```text
-xattr -dr com.apple.quarantine /Applications/Fossegrim.app
+Fossegrim runs as a service now and starts with the system.
+Web interface: http://musicbox:5480/
+Password:      7hwt-rfs7-t5mu-gvnd   It is shown only this once; change it in the settings.
 ```
 
-The same applies to `fossegrim-server` on macOS when it is started from a download in the Finder; in the Terminal,
-`xattr -d com.apple.quarantine fossegrim-server`.
+Open the address, sign in, and enter the address of your TeamSpeak server, a name for the bot and its channel.
 
-**Linux** has no such warning. If the program does not start after unpacking with another tool than `tar`, make it
-executable: `chmod +x fossegrim server/fossegrim-server`.
+What the script does:
 
-## On a server
+1. It installs **ffmpeg** with the package manager of the system, if it is missing. The bot needs it to play anything.
+2. It installs **Deno** from its official release into `/usr/local/bin`, if it is missing. yt-dlp needs it for many videos.
+3. It runs `fossegrim-server install-service`, which copies the program to `/opt/fossegrim`, creates the user `fossegrim` without any rights, writes `/etc/systemd/system/fossegrim.service`, and starts it.
 
-`fossegrim-server` is the whole server in one file. On a server it runs as a service of the operating system: it
-starts at boot, runs without a logged-in user and without admin rights, and comes back after a crash. The service
-needs admin rights once, to be set up. install-service supports Linux with systemd and Windows.
+**yt-dlp** needs no installation: the server downloads the official release itself and keeps it up to date.
 
-Download the server for the system of the server and unpack it, for example:
+If you would rather install ffmpeg and Deno yourself, run `sudo ./fossegrim-server install-service` instead of the script. The service cannot see home directories, so Deno has to be somewhere else.
+
+## Options
+
+They go to `install.sh` or to `install-service`, and can be changed by running it again:
+
+| Option | |
+| --- | --- |
+| `--listen <address:port>` | Where the web interface can be reached. Default: port 5480 on all addresses. Only from the machine itself: `127.0.0.1:5480` |
+| `--https` | HTTPS with a certificate that the server makes itself |
+| `--data-dir <path>` | Where the server keeps everything. Default: `/var/lib/fossegrim` |
+
+Running it again without options goes back to the defaults.
+
+The firewall has to allow the port, for example with `sudo ufw allow 5480/tcp`.
+
+## HTTPS and the internet
+
+Without HTTPS the password and everything else goes through the network as it is. That is fine at home. Do not open port 5480 to the internet like that.
+
+From outside, a VPN is the simplest way. Otherwise use a reverse proxy with a real certificate, and let the server listen on the machine itself only:
+
+```bash
+sudo ./install.sh --listen 127.0.0.1:5480
+```
+
+For example with [Caddy](https://caddyserver.com), which gets the certificate by itself:
 
 ```text
-tar -xzf fossegrim-server-<version>-linux-x64.tar.gz
-cd fossegrim-server-<version>-linux-x64
+music.example.com {
+	reverse_proxy 127.0.0.1:5480
+}
 ```
 
-On start, the server unpacks a few native libraries from its file: on Linux and macOS into the folder `.net` in the
-home directory of its user, which must be writable, or into the folder that `DOTNET_BUNDLE_EXTRACT_BASE_DIR` names. The
-systemd service sets it to `/var/cache/fossegrim`, which systemd creates for the service user.
+`--https` needs no proxy, but browsers warn about the certificate once, because nobody vouches for it.
 
-### With install-service
+## Every day
 
-On Linux with systemd:
+| | |
+| --- | --- |
+| See whether it runs | `systemctl status fossegrim` |
+| Read the log | `journalctl -u fossegrim` |
+| Restart it | `sudo systemctl restart fossegrim` |
+| Set a new password | `sudo fossegrim-server set-password` |
+| Update | Unpack the new download and run `sudo ./install.sh` with the same options as before |
+| Back up | Stop the service and copy `/var/lib/fossegrim` |
 
-```text
-sudo ./fossegrim-server install-service --listen 0.0.0.0:5443 --public-address bot.example.net
-```
+The music goes on where it was after a restart.
 
-On Windows, in a terminal that runs as administrator:
+## Coming from the original
 
-```text
-.\fossegrim-server.exe install-service --listen 0.0.0.0:5443 --public-address bot.example.net
-```
+The original Fossegrim 0.13 uses the same names and folders, so this version replaces it:
 
-install-service
+1. Stop it and make a copy, because there is no way back without it:
 
-- copies the program to `/opt/fossegrim/fossegrim-server` (Windows: `C:\Program Files\Fossegrim\fossegrim-server.exe`),
-- creates the user `fossegrim` without admin rights (Windows: the virtual account `NT SERVICE\Fossegrim`),
-- keeps the data in `/var/lib/fossegrim` (Windows: `C:\ProgramData\Fossegrim`), or in `--data-dir <path>`,
-- installs and starts the service with autostart, and prints the pairing link for the app.
-
-In the app on your PC, choose **Pair with a bot on another machine** and paste the link.
-
-Running it again updates the program and keeps all data, devices and bots. It then prints a link for a new Operator
-device, since the Owner is paired already.
-
-### Listen address and public address
-
-- `--listen <address:port>` is where the server listens. The default, `127.0.0.1:5443`, is reachable from the same
-  machine only. Any other address, such as `0.0.0.0:5443` for all addresses of the machine, makes the server
-  reachable from the network. It then speaks HTTPS with a certificate of its own; the pairing link carries its
-  fingerprint, so the app knows it.
-- `--public-address <host>` is the domain or IP address in the pairing links. It is needed when other machines reach the
-  server under another name than the machine's own, for example behind a router or with a domain.
-
-### The firewall
-
-Other machines reach Fossegrim on the TCP port of `--listen`, 5443 in the examples. The firewall has to allow it:
-
-```text
-sudo ufw allow 5443/tcp
-sudo firewall-cmd --permanent --add-port=5443/tcp && sudo firewall-cmd --reload
-```
-
-On Windows, in a terminal that runs as administrator:
-
-```text
-New-NetFirewallRule -DisplayName "Fossegrim" -Direction Inbound -Protocol TCP -LocalPort 5443 -Action Allow
-```
-
-A router in front of the server has to forward the port as well.
-
-### By hand, with the example unit
-
-`fossegrim.service`, next to this guide in the server download, is the systemd unit that install-service writes for
-the defaults.
-
-1. Copy `fossegrim-server` to `/opt/fossegrim/`, and change `--listen` and `--public-address` in `fossegrim.service`.
-2. Create a user without admin rights:
-
-   ```text
-   sudo useradd --system --user-group --no-create-home --home-dir /var/lib/fossegrim --shell /usr/sbin/nologin fossegrim
+   ```bash
+   sudo systemctl stop fossegrim
+   sudo cp -a /var/lib/fossegrim /var/lib/fossegrim.before-1.0
+   sudo cp -a /opt/fossegrim /opt/fossegrim.before-1.0
    ```
 
-3. Copy `fossegrim.service` to `/etc/systemd/system/`, then:
+2. Run `sudo ./install.sh`. It prints the password.
 
-   ```text
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now fossegrim.service
-   ```
+The bots keep their settings, their identity on the TeamSpeak server, their playlist and their history. The paired devices are gone, and the app no longer connects. The port changes from 5443 to 5480, unless you give `--listen`.
 
-4. Allow the port in the firewall, as above.
-5. Print a pairing link for the app:
+## When something does not work
 
-   ```text
-   sudo /opt/fossegrim/fossegrim-server pair --owner --data-dir /var/lib/fossegrim
-   ```
+- **The service does not start.** `journalctl -u fossegrim` says why, usually because another program has the port.
+- **The web interface cannot be reached.** Check the firewall, and `--listen`.
+- **A track is skipped: "The audio could not be read."** YouTube gave an address that does not work from your server. One cause is a server with a broken IPv6: the line `precedence ::ffff:0:0/96  100` in `/etc/gai.conf` makes it use IPv4 first. Restart the service after that.
+- **Nothing can be found or played any more.** YouTube changes often. Look at the settings whether yt-dlp and Deno are there and not too old.
 
-A port below 1024 needs `AmbientCapabilities=CAP_NET_BIND_SERVICE` and `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`
-in the unit; install-service adds them by itself.
+## Remove it
 
-### Pairing more devices
-
-```text
-sudo /opt/fossegrim/fossegrim-server pair --data-dir /var/lib/fossegrim
+```bash
+sudo systemctl disable --now fossegrim
+sudo rm -r /etc/systemd/system/fossegrim.service /opt/fossegrim /usr/local/bin/fossegrim-server
+sudo systemctl daemon-reload
+sudo userdel fossegrim
+sudo rm -r /var/lib/fossegrim /var/cache/fossegrim   # the bots, playlists and settings
 ```
-
-prints a link for a new Operator device, `pair --owner` one for an Owner. On Windows, run
-`& "C:\Program Files\Fossegrim\fossegrim-server.exe" pair --data-dir C:\ProgramData\Fossegrim` as administrator.
-
-### Deno and the service
-
-The unit has `ProtectHome=true`, so the service sees nothing in home directories. A Deno in `~/.deno/bin`, where Deno's
-install script puts it, is invisible to the service, even with its path set. Install Deno outside of home
-directories: on the search path, for example in `/usr/local/bin`, or in a directory such as `/opt/deno`, and set that
-path in the server settings of the app.
-
-### When the service does not start
-
-- Linux: `journalctl -u fossegrim.service`
-- Windows: the Event Viewer, under Windows Logs > Application
