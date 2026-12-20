@@ -188,7 +188,8 @@ function generalSection(general) {
 			say("Saved.");
 		},
 		field("Language in the chat", choice("language", general.language.code, { en: "English", de: "Deutsch" })),
-		check("Write each new track into the channel", tick("nowPlaying", general.nowPlayingMessage.enabled)),
+		check("Write each new track into the channel", tick("nowPlaying", general.nowPlayingMessage.enabled),
+			"Otherwise the bots only write when they are asked something, when a search found a track, or when something did not work."),
 		field("Tracks from one YouTube playlist at most", h("input", { name: "limit", type: "number", min: 1, max: 1000, value: general.playlists.limit, required: true })),
 		field("Log", choice("level", general.logging.level, {
 			error: "Errors", warning: "Warnings", information: "Normal", debug: "Detailed", trace: "Everything",
@@ -313,7 +314,7 @@ const commands = [
 
 export function commandsView() {
 	return h("div", { class: "commands" },
-		h("p", {}, "Write these into the channel of the bot, or to the bot in a private message."),
+		h("p", {}, "Write these into the channel of the bot, or to the bot in a private message. When the bot says nothing, it worked."),
 		commands.map(([title, list]) => h("section", {}, h("h2", {}, title),
 			h("dl", {}, list.map(([name, about, others]) =>
 				h("div", {}, h("dt", {}, name), h("dd", {}, about, others && h("small", {}, `Also ${others}`))))))));

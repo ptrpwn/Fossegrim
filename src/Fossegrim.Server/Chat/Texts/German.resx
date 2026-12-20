@@ -79,38 +79,8 @@
   <data name="Found" xml:space="preserve">
     <value>Das hab ich gefunden. Such aus mit !play 2 oder !add 2:</value>
   </data>
-  <data name="Paused" xml:space="preserve">
-    <value>Pausiert.</value>
-  </data>
-  <data name="Resumed" xml:space="preserve">
-    <value>Weiter geht's.</value>
-  </data>
-  <data name="Stopped" xml:space="preserve">
-    <value>Gestoppt. Weiter mit !play.</value>
-  </data>
   <data name="VolumeSet" xml:space="preserve">
     <value>Lautstärke: {0}.</value>
-  </data>
-  <data name="Removed" xml:space="preserve">
-    <value>Entfernt: {0}.</value>
-  </data>
-  <data name="Skipped" xml:space="preserve">
-    <value>Übersprungen: {0}.</value>
-  </data>
-  <data name="SkippedMany" xml:space="preserve">
-    <value>Übersprungen: {0} Titel.</value>
-  </data>
-  <data name="Moved" xml:space="preserve">
-    <value>Verschoben: {0} ist jetzt Nummer {1}.</value>
-  </data>
-  <data name="Shuffled" xml:space="preserve">
-    <value>Die Playlist ist gemischt.</value>
-  </data>
-  <data name="Cleared" xml:space="preserve">
-    <value>Die Playlist ist jetzt leer.</value>
-  </data>
-  <data name="WentTo" xml:space="preserve">
-    <value>Weiter geht's bei {0}.</value>
   </data>
   <data name="AlreadyHere" xml:space="preserve">
     <value>Ich bin schon in deinem Channel.</value>
@@ -168,7 +138,8 @@
 !remove 3, !move 5 1, !shuffle, !clear
 !history – was zuletzt lief
 !come – ich komme in deinen Channel, !home – ich gehe zurück
-!help play – mehr zu einem Befehl</value>
+!help play – mehr zu einem Befehl
+Sage ich nichts, hat es geklappt.</value>
   </data>
   <data name="Usage.play" xml:space="preserve">
     <value>!play &lt;YouTube-Link oder Suche&gt; spielt es sofort; danach geht die Playlist weiter. Nur !play macht nach !pause oder !stop weiter.</value>

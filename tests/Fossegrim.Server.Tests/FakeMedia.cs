@@ -18,6 +18,7 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 	private readonly Channel<FakeAudioSource> opened = Channel.CreateUnbounded<FakeAudioSource>();
 	private ImmutableList<(string Query, int MaxItems)> resolutions = [];
 	private ImmutableList<TrackInfo> streamed = [];
+	private ImmutableList<Uri> measured = [];
 	private int openedCount;
 
 	public string Id => "youtube";
@@ -30,6 +31,12 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 
 	/// <summary>Every track a stream was asked for, in order.</summary>
 	public IReadOnlyList<TrackInfo> Streamed => streamed;
+
+	/// <summary>The address of every stream that was measured, in order.</summary>
+	public IReadOnlyList<Uri> Measured => measured;
+
+	/// <summary>How loud every stream is found to be; <c>null</c> when that cannot be found out.</summary>
+	public double? Loudness { get; set; } = -9.5;
 
 	/// <summary>How many audio sources were opened.</summary>
 	public int OpenedCount => openedCount;
@@ -109,6 +116,12 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 
 	private StreamInfo StreamOf(TrackInfo track) =>
 		new(new Uri($"https://stream.example/{Uri.EscapeDataString(track.Link)}"), artists.GetValueOrDefault(track.Link));
+
+	public Task<StreamInfo> MeasureAsync(StreamInfo stream, CancellationToken cancellationToken)
+	{
+		ImmutableInterlocked.Update(ref measured, all => all.Add(stream.Url));
+		return Task.FromResult(stream with { Loudness = Loudness });
+	}
 
 	public Task<IAudioSource> OpenAsync(StreamInfo stream, TimeSpan start, CancellationToken cancellationToken)
 	{

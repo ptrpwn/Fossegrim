@@ -193,17 +193,11 @@ public sealed class BotService(BotManager manager, IVoiceIdentities identities)
 	/// Like <see cref="Skip"/>, for what plays when the request arrives, so that two such requests at once skip one track.
 	/// </summary>
 	/// <param name="count">How many items to go on by, from 1 for the next one. Those in between are skipped as well.</param>
-	/// <returns>What was skipped; nothing when nothing played and the queue was started.</returns>
-	public Task<Result<SkippedItems>> SkipCurrent(Guid id, Requester by, int count = 1) =>
-		Find(id, by, RequesterRole.Listener).Then(async bot =>
-		{
-			var (player, queue) = (bot.State.Player, bot.State.Queue);
-			if (player.Current is null && !by.IsAtLeast(RequesterRole.DJ))
-				return Refusal.Forbidden;
-			var between = queue.Take(count - 1);
-			return (await bot.Skip(player.Current?.Id, OwnItemsOnly(by), count)).Then<SkippedItems>(_ =>
-				new SkippedItems(player.Current is { } current ? [current, .. between] : [.. between]));
-		});
+	public Task<Result<PlayerView>> SkipCurrent(Guid id, Requester by, int count = 1) =>
+		Find(id, by, RequesterRole.Listener).Then(bot =>
+			bot.State.Player.Current is var current && current is null && !by.IsAtLeast(RequesterRole.DJ)
+				? Task.FromResult<Result<PlayerView>>(Refusal.Forbidden)
+				: bot.Skip(current?.Id, OwnItemsOnly(by), count));
 
 	/// <summary>Plays the item again that played before the current one, which plays after it.</summary>
 	/// <returns>The player; its current item is the one that played before, unless the bot is not connected.</returns>
@@ -309,6 +303,3 @@ public sealed class BotService(BotManager manager, IVoiceIdentities identities)
 	private static Result<BotSettings> Validate(BotSettings settings, PasswordChanges passwords) =>
 		passwords.AreValid ? settings.Validated() : Refusal.InvalidPassword;
 }
-
-/// <param name="Items">In the order of the playlist; empty when nothing played.</param>
-public sealed record SkippedItems(IReadOnlyList<QueueItem> Items);

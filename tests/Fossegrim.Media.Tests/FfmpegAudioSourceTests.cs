@@ -1,4 +1,5 @@
 using Fossegrim.Core.Media;
+using Fossegrim.Media.Processes;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Fossegrim.Media.Tests;
@@ -25,12 +26,84 @@ public sealed class FfmpegAudioSourceTests
 		Assert.Equal("/opt/ffmpeg", request.FileName);
 		Assert.Equal(
 		[
-			"-hide_banner", "-nostats", "-nostdin", "-loglevel", "error", "-threads", "1",
+			"-loglevel", "error", "-hide_banner", "-nostats", "-nostdin", "-threads", "1",
 			"-protocol_whitelist", "https,tls,tcp,http",
 			"-reconnect", "1", "-reconnect_on_http_error", "4xx,5xx", "-reconnect_delay_max", "8",
 			"-i", Stream.Url.AbsoluteUri,
-			"-vn", "-ac", "2", "-ar", "48000", "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1",
+			"-vn", "-af", "aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1:LRA=20",
+			"-ac", "2", "-ar", "48000", "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1",
 		], request.Arguments);
+	}
+
+	/// <summary>One gain for the whole track, and no peak above -1 dB.</summary>
+	[Theory]
+	[InlineData(-9.9, "-4.1")]
+	[InlineData(-14.0, "0.0")]
+	[InlineData(-25.8, "11.8")]
+	[InlineData(-70.0, "20.0")]
+	public async Task EveryTrackIsMadeEquallyLoud(double loudness, string gain)
+	{
+		runner.Started = _ => new FakeRunningProcess([1, 2, 3, 4]);
+
+		using var source = await factory.OpenAsync(Stream with { Loudness = loudness }, TimeSpan.Zero, TestContext.Current.CancellationToken);
+
+		var arguments = runner.Request.Arguments.ToList();
+		Assert.Equal($"aresample=48000,aformat=channel_layouts=stereo,volume={gain}dB,alimiter=limit=-1dB:level=0",
+			arguments[arguments.IndexOf("-af") + 1]);
+	}
+
+	[Fact]
+	public async Task LoudnessIsReadFromWhatFfmpegMeasured()
+	{
+		runner.AnswerWith("", recordedError: "loudness.stderr.txt");
+
+		var measured = await factory.MeasureAsync(Stream, TestContext.Current.CancellationToken);
+
+		Assert.Equal(Stream with { Loudness = -21.9 }, measured);
+		var request = runner.Request;
+		Assert.Equal("/opt/ffmpeg", request.FileName);
+		Assert.Equal(
+		[
+			"-loglevel", "info", "-hide_banner", "-nostats", "-nostdin", "-threads", "1",
+			"-protocol_whitelist", "https,tls,tcp,http",
+			"-reconnect", "1", "-reconnect_on_http_error", "4xx,5xx", "-reconnect_delay_max", "8",
+			"-end_offset", "10485760", "-i", Stream.Url.AbsoluteUri,
+			"-vn", "-af", "aresample=48000,aformat=channel_layouts=stereo,ebur128=framelog=verbose", "-f", "null", "-",
+		], request.Arguments);
+	}
+
+	/// <summary>It plays all the same, and is adjusted while it does.</summary>
+	[Theory]
+	[InlineData(0, "")]
+	[InlineData(1, "403 Forbidden")]
+	[InlineData(1, "    I:         -21.9 LUFS")]
+	public async Task TrackThatCannotBeMeasuredStaysAsItIs(int exitCode, string error)
+	{
+		runner.Answer = _ => Task.FromResult(new ProcessResult(exitCode, "", error));
+
+		Assert.Equal(Stream, await factory.MeasureAsync(Stream, TestContext.Current.CancellationToken));
+	}
+
+	[Fact]
+	public async Task MeasuringThatTakesTooLongIsGivenUp()
+	{
+		runner.Answer = _ => throw new MediaException(MediaProblem.ToolFailed, "ffmpeg did not answer within 10 seconds.");
+
+		Assert.Equal(Stream, await factory.MeasureAsync(Stream, TestContext.Current.CancellationToken));
+
+		Assert.Equal(TimeSpan.FromSeconds(10), Assert.Single(runner.Runs).Limits?.Timeout);
+	}
+
+	[Fact]
+	public async Task MeasuringEndsWhenItIsNotNeededAnyMore()
+	{
+		runner.Answer = _ => new TaskCompletionSource<ProcessResult>().Task;
+		using var cancellation = new CancellationTokenSource();
+
+		var measuring = factory.MeasureAsync(Stream, cancellation.Token);
+		await cancellation.CancelAsync();
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => measuring);
 	}
 
 	[Fact]
@@ -69,6 +142,8 @@ public sealed class FfmpegAudioSourceTests
 	{
 		await Assert.ThrowsAsync<MediaException>(() =>
 			factory.OpenAsync(new StreamInfo(new Uri(url)), TimeSpan.Zero, TestContext.Current.CancellationToken));
+		await Assert.ThrowsAsync<MediaException>(() =>
+			factory.MeasureAsync(new StreamInfo(new Uri(url)), TestContext.Current.CancellationToken));
 
 		Assert.Empty(runner.Runs);
 	}

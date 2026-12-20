@@ -49,7 +49,10 @@ public sealed record TrackInfo(string Source, string Link, string Title, TimeSpa
 /// <param name="Artist">
 /// See <see cref="TrackInfo.Artist"/>. Sources often learn it only here: a search or a playlist tells no more than the titles.
 /// </param>
-public sealed record StreamInfo(Uri Url, string? Artist = null);
+/// <param name="Loudness">
+/// How loud the whole track sounds, in LUFS; <c>null</c> while that is not known. See <see cref="IAudioSourceFactory.MeasureAsync"/>.
+/// </param>
+public sealed record StreamInfo(Uri Url, string? Artist = null, double? Loudness = null);
 
 /// <summary>A media source or the audio of a track failed.</summary>
 /// <param name="message">Says why in English, for the log and the app. Users read in chat what the problem stands for.</param>

@@ -10,6 +10,7 @@ public sealed class PlayerConnectionTests : PlayerTest
 	public async Task LostConnectionPausesAndTheTrackGoesOnAtItsPositionAfterReconnecting()
 	{
 		var (server, bot) = await StartWithBot();
+		await AnnounceTracks(server);
 		var connection = server.Voice.Connection;
 		var item = await Playing(server, bot);
 		var source = await server.Media.NextOpened();

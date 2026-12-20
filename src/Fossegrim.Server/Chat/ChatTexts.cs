@@ -60,18 +60,8 @@ internal sealed class ChatTexts : IChatTexts
 			ChatNotice.Help => Text("Help"),
 			ChatNotice.Usage(var command) => Text($"Usage.{command}"),
 			ChatNotice.AlreadyHere => Text("AlreadyHere"),
-			ChatNotice.Paused => Text("Paused"),
-			ChatNotice.Resumed => Text("Resumed"),
-			ChatNotice.Stopped => Text("Stopped"),
 			ChatNotice.VolumeSet(var volume) => Text("VolumeSet", volume),
-			ChatNotice.Removed(var item) => Text("Removed", NameOf(item)),
-			ChatNotice.Skipped([var item]) => Text("Skipped", NameOf(item)),
-			ChatNotice.Skipped(var items) => Text("SkippedMany", items.Count),
-			ChatNotice.Moved(var item, var position) => Text("Moved", NameOf(item), position),
-			ChatNotice.Shuffled => Text("Shuffled"),
-			ChatNotice.Cleared => Text("Cleared"),
 			ChatNotice.Repeating(var mode) => Text($"Repeat.{mode}"),
-			ChatNotice.WentTo(var position) => Text("WentTo", Duration(position)),
 			_ => throw new ArgumentOutOfRangeException(nameof(notice), notice, null),
 		};
 

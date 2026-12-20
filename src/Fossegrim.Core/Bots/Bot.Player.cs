@@ -42,6 +42,10 @@ internal sealed partial class Bot
 	// Whether the channel was told that the current item plays. Not again when it goes on after a break.
 	private bool announced;
 
+	// Whether the channel was told that a track could not be played, and nothing has played since. Of a whole playlist that
+	// cannot be played, the first one says enough.
+	private bool toldOfFailure;
+
 	// When the position was published last, as a timestamp of the clock.
 	private long? positionPublishedAt;
 
@@ -356,6 +360,7 @@ internal sealed partial class Bot
 		switch (change)
 		{
 		case PlaybackEvent.Started:
+			toldOfFailure = false;
 			// It may have been paused right before its first audio was sent.
 			if (state.Player.State == PlayerState.Starting)
 				Change(state with { Player = state.Player with { State = PlayerState.Playing } });
@@ -416,12 +421,15 @@ internal sealed partial class Bot
 		await Task.Run(() => storage.AddToHistory(entry));
 	}
 
-	/// <summary>Tells everyone why the item was skipped, and plays the next one.</summary>
+	/// <summary>Tells everyone why the item was skipped, unless the one before was skipped as well, and plays the next one.</summary>
 	private void SkipBroken(QueueItem item, MediaFailure failure)
 	{
 		errors.PlaybackFailed(Id, item.Link, failure.Detail);
-		if (item.Track is { } track)
+		if (item.Track is { } track && !toldOfFailure)
+		{
+			toldOfFailure = true;
 			Tell(ChatTarget.Channel.Instance, new ChatNotice.TrackFailed(track, failure));
+		}
 		events.Publish(new BotEvent.TrackSkipped(Id, state.Version, item, failure));
 		// It does not count as played, so nobody goes back to it.
 		Advance(state.Queue, state.Played);
@@ -555,21 +563,27 @@ internal sealed partial class Bot
 			nextStream = FetchStream(next);
 	}
 
-	private ItemStream FetchStream(QueueItem item)
+	private ItemStream FetchStream(QueueItem item) => FetchStream(item, null, time.GetTimestamp());
+
+	/// <param name="found">The stream, if it is known already and has only to be measured.</param>
+	/// <param name="since">See <see cref="ItemStream.Since"/>.</param>
+	private ItemStream FetchStream(QueueItem item, StreamInfo? found, long since)
 	{
 		var cancellation = new CancellationTokenSource();
-		return new ItemStream(item.Id, FetchStreamAsync(item, cancellation.Token), time.GetTimestamp(), cancellation);
+		return new ItemStream(item.Id, FetchStreamAsync(item, found, cancellation.Token), since, cancellation);
 	}
 
 	/// <returns><c>null</c> when it could not be got or was given up.</returns>
-	private async Task<StreamInfo?> FetchStreamAsync(QueueItem item, CancellationToken cancellationToken)
+	private async Task<StreamInfo?> FetchStreamAsync(QueueItem item, StreamInfo? found, CancellationToken cancellationToken)
 	{
 		await LeaveTheLoop(Task.CompletedTask);
 		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping.Token);
 		try
 		{
 			var track = item.Track!;
-			return media.Of(track) is { } source ? await source.GetStreamAsync(track, cancellation.Token) : null;
+			if (found is null && media.Of(track) is { } source)
+				found = await source.GetStreamAsync(track, cancellation.Token);
+			return found is null ? null : await Measured(track, found, cancellation.Token);
 		}
 		catch (Exception)
 		{
@@ -577,6 +591,10 @@ internal sealed partial class Bot
 			return null;
 		}
 	}
+
+	/// <summary>The stream with how loud it is. A live stream, which has no duration, cannot be heard to its end before.</summary>
+	private async Task<StreamInfo> Measured(TrackInfo track, StreamInfo stream, CancellationToken cancellationToken) =>
+		track.Duration is null ? stream : await audioSources.MeasureAsync(stream, cancellationToken);
 
 	/// <summary>What to keep of the current item, so that it goes on there after a restart of the server.</summary>
 	private CurrentItem? CurrentItemToKeep() => state.Player switch
@@ -636,7 +654,11 @@ internal sealed partial class Bot
 			if (opened is null)
 			{
 				since = time.GetTimestamp();
-				stream = await source.GetStreamAsync(track, cancellation.Token);
+				var fresh = await source.GetStreamAsync(track, cancellation.Token);
+				// The track is as loud as before, wherever it is read.
+				stream = stream?.Loudness is { } loudness
+					? fresh with { Loudness = loudness }
+					: await Measured(track, fresh, cancellation.Token);
 				opened = await audioSources.OpenAsync(stream, start.From, cancellation.Token);
 			}
 			result = new BotMessage.StreamOpened(start, opened, ItemStream.Known(start.Item.Id, stream!, since));

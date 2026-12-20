@@ -125,6 +125,20 @@ public sealed partial class FirstStartTests : ServerTest
 		Assert.False((await stillSignedIn.Get<Contracts.OperatorResponse>("/api/v1/operator")).PasswordSet);
 	}
 
+	/// <summary>It was on before version 1.4, which writes as little as possible.</summary>
+	[Fact]
+	public async Task UpdateStopsWritingEachNewTrackIntoTheChannel()
+	{
+		await StartServer().DisposeAsync();
+		Sql("UPDATE server_settings SET now_playing_message = 1");
+		SchemaVersion = 16;
+
+		var updated = StartServer();
+
+		using var client = updated.CreateSignedInClient();
+		Assert.False((await client.Get<Contracts.ServerSettingsResponse>("/api/v1/server/settings")).NowPlayingMessage.Enabled);
+	}
+
 	[Fact]
 	public async Task OnlyHashesOfPasswordAndLoginAreStored()
 	{

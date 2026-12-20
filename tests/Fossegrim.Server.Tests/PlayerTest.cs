@@ -1,4 +1,5 @@
 using Fossegrim.Contracts;
+using Fossegrim.Core.Bots;
 using PlayerState = Fossegrim.Contracts.PlayerState;
 
 namespace Fossegrim.Server.Tests;
@@ -12,7 +13,7 @@ public abstract class PlayerTest : BotTest
 
 	/// <summary>
 	/// Connects the bot if it is not, and plays the link from the API until its audio has started.
-	/// Takes the chat message and description that say so.
+	/// Takes the description that says so.
 	/// </summary>
 	/// <returns>The ID of the item.</returns>
 	private protected static async Task<Guid> Playing(InMemoryServer server, BotClient bot, string link = Zoo,
@@ -27,9 +28,27 @@ public abstract class PlayerTest : BotTest
 		await connection.FakeAudio.NextPlayed();
 		connection.FakeAudio.Start();
 		await bot.Has(state => state.Player is { State: PlayerState.Playing } player && player.Current?.Id == item, "playing the item");
-		Assert.StartsWith("Now playing:", (await connection.NextChat()).Text);
 		Assert.Equal(title, await connection.NextDescription());
 		return item;
+	}
+
+	/// <summary>Lets the bots write each new track into their channel, which they do not at first.</summary>
+	private protected static async Task AnnounceTracks(InMemoryServer server)
+	{
+		using var admin = server.CreateSignedInClient();
+		(await admin.Put("/api/v1/server/settings", new { nowPlayingMessage = new { enabled = true } })).EnsureSuccessStatusCode();
+	}
+
+	/// <summary>
+	/// Makes sure that the bot has written nothing since the last message that was taken: the next one answers a command
+	/// that comes only now.
+	/// </summary>
+	/// <param name="sender">Someone who may control the bot; Alice unless given.</param>
+	private protected static async Task WroteNothing(InMemoryServer server, ChatSender? sender = null)
+	{
+		sender ??= FakeVoiceConnection.Alice;
+		server.Voice.Connection.Say("!volume 101", sender);
+		Assert.Equal(new SentChat(sender.Private, "The volume goes from 0 to 100."), await server.Voice.Connection.NextChat());
 	}
 
 	/// <summary>Adds a link to the queue from the API and waits until it is resolved.</summary>

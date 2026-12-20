@@ -28,24 +28,36 @@ public sealed class PlaylistTests : PlayerTest
 		connection.Say($"!play {Third}");
 		await Starts(server, bot, ThirdTitle);
 
-		Assert.Equal(new SentChat(Channel, "Now playing: Gangnam Style, requested by Alice"), await connection.NextChat());
+		await WroteNothing(server);
 		await Shows(bot, played: [ZooTitle], current: ThirdTitle, queue: [NextTitle]);
 		connection.FakeAudio.End();
 		await Starts(server, bot, NextTitle);
 		await Shows(bot, played: [ZooTitle, ThirdTitle], current: NextTitle, queue: []);
 	}
 
-	[Fact]
-	public async Task PrivatePlayIsConfirmedPrivatelyAsWell()
+	/// <summary>Only who searched does not know yet what it will be.</summary>
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task PlayTellsOnceWhatASearchFound(bool isPrivate, bool announced)
 	{
 		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
 		await ConnectSuccessfully(server, bot);
-		server.Media.Add(Zoo, ZooTitle, TimeSpan.FromSeconds(19));
+		if (announced)
+			await AnnounceTracks(server);
+		server.Media.AddSearch("the zoo", Zoo, ZooTitle, TimeSpan.FromSeconds(19));
 
-		connection.Say($"!play {Zoo}", isPrivate: true);
+		connection.Say("!play the zoo", isPrivate: isPrivate);
+		await Starts(server, bot, ZooTitle);
+		// Set after the last message was sent.
+		Assert.Equal(ZooTitle, await connection.NextDescription());
 
-		Assert.Equal(new SentChat(Alice, "Playing: Me at the zoo (0:\u206019)"), await connection.NextChat());
+		var found = new SentChat(isPrivate ? Alice : Channel, "Playing: Me at the zoo (0:\u206019)");
+		var starts = new SentChat(Channel, "Now playing: Me at the zoo, requested by Alice");
+		Assert.Equal(isPrivate && announced ? [found, starts] : announced ? [starts] : [found], connection.SentChats);
 	}
 
 	/// <summary>The other track keeps playing until the new one is known, and the stream found with it is used at once.</summary>
@@ -77,11 +89,11 @@ public sealed class PlaylistTests : PlayerTest
 		server.Media.Add(Third, ThirdTitle);
 
 		connection.Say($"!add {Next}");
-		Assert.Equal(new SentChat(Channel, "Added: Never Gonna Give You Up, number 1 in the playlist"), await connection.NextChat());
+		await Shows(bot, played: [], current: ZooTitle, queue: [NextTitle]);
 		connection.Say($"!playnext {Third}");
-		Assert.Equal(new SentChat(Channel, "Added: Gangnam Style, number 1 in the playlist"), await connection.NextChat());
 
 		await Shows(bot, played: [], current: ZooTitle, queue: [ThirdTitle, NextTitle]);
+		await WroteNothing(server);
 	}
 
 	[Fact]
@@ -217,7 +229,8 @@ public sealed class PlaylistTests : PlayerTest
 		var item = await Playing(server, bot);
 		await Queued(server, bot, Next, NextTitle);
 		server.Voice.Connection.Say("!repeat one");
-		Assert.Equal("Repeat: this track.", (await server.Voice.Connection.NextChat()).Text);
+		await bot.Has(state => state.Player.Repeat == RepeatMode.One, "repeating the track");
+		await WroteNothing(server);
 		audio.Progress(TimeSpan.FromSeconds(19));
 
 		audio.End();
@@ -225,6 +238,19 @@ public sealed class PlaylistTests : PlayerTest
 
 		Assert.Equal((RepeatMode.One, item), ((await bot.State()).Player.Repeat, (await bot.State()).Player.Current!.Id));
 		await Shows(bot, played: [], current: ZooTitle, queue: [NextTitle]);
+	}
+
+	/// <summary>Without saying how, nobody knows what it was before.</summary>
+	[Fact]
+	public async Task RepeatAloneTellsWhatItIsNow()
+	{
+		var (server, bot) = await StartWithBot();
+
+		server.Voice.Connection.Say("!repeat");
+		Assert.Equal(new SentChat(Channel, "Repeat: the whole playlist."), await server.Voice.Connection.NextChat());
+		server.Voice.Connection.Say("!repeat");
+		Assert.Equal(new SentChat(Channel, "Repeat: off."), await server.Voice.Connection.NextChat());
+		Assert.Equal(RepeatMode.Off, (await bot.State()).Player.Repeat);
 	}
 
 	[Fact]
@@ -255,11 +281,9 @@ public sealed class PlaylistTests : PlayerTest
 
 		server.Voice.Connection.Say("!shuffle");
 
-		Assert.Equal("The playlist is shuffled.", (await server.Voice.Connection.NextChat()).Text);
-		var after = (await bot.Queue()).Select(item => item.Id).ToList();
-		Assert.Equal(before.Order(), after.Order());
 		// One of 30! orders.
-		Assert.NotEqual(before, after);
+		var state = await bot.Has(state => !state.Queue.Select(item => item.Id).SequenceEqual(before), "in another order");
+		Assert.Equal(before.Order(), state.Queue.Select(item => item.Id).Order());
 		Assert.Equal(ZooTitle, (await bot.State()).Player.Current?.Title);
 	}
 
@@ -286,7 +310,6 @@ public sealed class PlaylistTests : PlayerTest
 
 		server.Voice.Connection.Say("!move 2 1");
 
-		Assert.Equal("Moved: Gangnam Style is now number 1.", (await server.Voice.Connection.NextChat()).Text);
 		await Shows(bot, played: [], current: ZooTitle, queue: [ThirdTitle, NextTitle]);
 	}
 

@@ -129,9 +129,10 @@ internal sealed partial class Bot
 		if (found.Stream is { } stream && (now || index == 0))
 		{
 			nextStream?.Cancel();
-			nextStream = ItemStream.Known(id, stream, since);
+			nextStream = FetchStream(resolved[0], stream, since);
 		}
-		if (origins.Remove(id, out var origin))
+		// Who gave the link of a track knows which one it is.
+		if (origins.Remove(id, out var origin) && (resolved.Count > 1 || !MediaSources.IsLink(requested.Link)))
 		{
 			if (resolved.Count > 1)
 				Tell(origin.Answer, new ChatNotice.PlaylistAdded(resolved.Count, limit));
@@ -201,7 +202,7 @@ internal sealed partial class Bot
 				voice.SendChatAsync(target, texts.Format(notice, settings.Load().Language), cancellation));
 	}
 
-	/// <summary>Confirms that a track starts now, unless the channel reads that anyway when it does.</summary>
+	/// <summary>Tells which track starts now, unless the channel reads that anyway when it does.</summary>
 	private void TellWhatStarts(ChatTarget target, TrackInfo track) =>
 		chatWork = SendAsync(chatWork, async cancellation =>
 		{

@@ -49,7 +49,13 @@ Written into the channel of the bot, or to the bot as a private message.
 | `!come`, `!home` | The bot comes into your channel (ask it in a private message), and goes back to its own | `!join`, `!leave` |
 | `!help` | All commands in short. `!help play` tells more about one | `!commands` |
 
-At first everyone in the channel of the bot may use all of them, and everyone on the server may call it with `!come`. The settings can limit that to chosen server groups and users; all others may then still add to the playlist, if you let them. The bot answers in English or German.
+At first everyone in the channel of the bot may use all of them, and everyone on the server may call it with `!come`. The settings can limit that to chosen server groups and users; all others may then still add to the playlist, if you let them.
+
+The bot writes as little as possible, in English or German. It answers questions such as `!np`, `!status` and `!playlist`, says which track a search found, and says when something did not work. Anything else that worked, it does not confirm: you hear it. If you would like to read every new track in the channel, turn that on in the settings.
+
+## The same volume for every track
+
+Before a track plays, the bot measures how loud it sounds as a whole and turns it up or down to the same loudness (-14 LUFS, as on YouTube and Spotify). Peaks stay below -1 dB, so nothing clips. The quiet and loud parts within a track stay as they are. The next track is measured while the current one plays; only a track that has to start at once takes a second or two longer. `!volume` sets how loud all of it is.
 
 ## The web interface
 
@@ -63,6 +69,7 @@ You sign in with a name and a password. There is a second account, `operator`, f
 - Linux with systemd only, as one program file.
 - `!play` plays at once instead of adding to the queue; `!add` adds. New: `!playnext`, `!search`, `!previous`, `!jump`, `!move`, `!shuffle`, `!clear`, `!seek`, `!repeat`, `!history`, `!np` and the short forms.
 - What played before is kept as part of the playlist, so that going back works, also after a restart.
+- Every track plays at the same volume, and the bot writes far less in the chat.
 
 Bots and settings of the original 0.13 are taken over.
 

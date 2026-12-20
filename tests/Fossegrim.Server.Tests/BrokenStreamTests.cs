@@ -12,6 +12,7 @@ public sealed class BrokenStreamTests : PlayerTest
 	public async Task StreamThatBreaksOffIsTriedOnceMoreWithAFreshStreamAtThePosition()
 	{
 		var (server, bot) = await StartWithBot();
+		await AnnounceTracks(server);
 		var audio = server.Voice.Connection.FakeAudio;
 		var item = await Playing(server, bot);
 		await server.Media.NextOpened();
@@ -28,7 +29,8 @@ public sealed class BrokenStreamTests : PlayerTest
 		audio.Progress(TimeSpan.FromSeconds(1));
 		var state = await bot.Has(state => state.Player.Position == TimeSpan.FromSeconds(8), "at 8 seconds");
 		Assert.Equal((PlayerState.Playing, item), (state.Player.State, state.Player.Current?.Id));
-		Assert.Empty(server.Voice.Connection.SentChats.Skip(1));
+		// It goes on; it does not start again.
+		Assert.Single(server.Voice.Connection.SentChats);
 	}
 
 	[Fact]
@@ -78,5 +80,34 @@ public sealed class BrokenStreamTests : PlayerTest
 		}, notification);
 		await bot.Plays(PlayerState.Idle);
 		Assert.Single(server.Media.Streamed);
+	}
+
+	[Fact]
+	public async Task OfSeveralBrokenTracksInARowTheChannelReadsOnlyTheFirst()
+	{
+		var (server, bot) = await StartWithBot();
+		var connection = server.Voice.Connection;
+		var current = await Playing(server, bot);
+		for (var number = 1; number <= 5; number++)
+		{
+			server.Media.BreakStream($"https://youtu.be/broken{number}", "The video is private.");
+			await Queued(server, bot, $"https://youtu.be/broken{number}", $"Broken {number}");
+		}
+		await Queued(server, bot, Next, "Never Gonna Give You Up");
+
+		using (await bot.Player("skip", new { currentItemId = current }))
+			await bot.Has(state => state.Player.Current?.Title == "Never Gonna Give You Up", "at the one that works");
+		await connection.FakeAudio.NextPlayed();
+		connection.FakeAudio.Start();
+		await bot.Plays(PlayerState.Playing);
+		Assert.Equal([new SentChat(ChatTarget.Channel.Instance, "Skipped Broken 1: The video is private.")], connection.SentChats);
+
+		// Once something has played, it is news again.
+		server.Media.BreakStream("https://youtu.be/broken6", "The video is private.");
+		await Queued(server, bot, "https://youtu.be/broken6", "Broken 6");
+		connection.FakeAudio.End();
+		await bot.Plays(PlayerState.Idle);
+		Assert.Equal("Skipped Broken 1: The video is private.", (await connection.NextChat()).Text);
+		Assert.Equal("Skipped Broken 6: The video is private.", (await connection.NextChat()).Text);
 	}
 }

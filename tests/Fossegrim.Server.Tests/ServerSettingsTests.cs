@@ -92,19 +92,19 @@ public sealed class ServerSettingsTests : ServerTest
 	}
 
 	[Fact]
-	public async Task NowPlayingMessageIsOnUntilAnOwnerTurnsItOff()
+	public async Task NowPlayingMessageIsOffUntilAnOwnerTurnsItOn()
 	{
 		var first = StartServer();
 		using var owner = first.CreateSignedInClient();
-		Assert.Equal("""{"enabled":true}""", await Section(await owner.GetAsync("/api/v1/server/settings",
+		Assert.Equal("""{"enabled":false}""", await Section(await owner.GetAsync("/api/v1/server/settings",
 			TestContext.Current.CancellationToken), "nowPlayingMessage"));
 
-		using var response = await Put(owner, """{"nowPlayingMessage":{"enabled":false}}""");
+		using var response = await Put(owner, """{"nowPlayingMessage":{"enabled":true}}""");
 
-		Assert.Equal("""{"enabled":false}""", await Section(response, "nowPlayingMessage"));
+		Assert.Equal("""{"enabled":true}""", await Section(response, "nowPlayingMessage"));
 		first.Dispose();
 		using var ownerAfterRestart = StartServer().CreateSignedInClient();
-		Assert.Equal("""{"enabled":false}""", await Section(await ownerAfterRestart.GetAsync("/api/v1/server/settings",
+		Assert.Equal("""{"enabled":true}""", await Section(await ownerAfterRestart.GetAsync("/api/v1/server/settings",
 			TestContext.Current.CancellationToken), "nowPlayingMessage"));
 	}
 

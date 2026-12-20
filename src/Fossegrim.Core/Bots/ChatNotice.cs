@@ -8,6 +8,7 @@ public abstract record ChatNotice
 {
 	private ChatNotice() { }
 
+	/// <summary>What a search found was added.</summary>
 	/// <param name="Position">1 for the item that plays next.</param>
 	public sealed record Added(TrackInfo Track, int Position) : ChatNotice;
 
@@ -15,7 +16,7 @@ public abstract record ChatNotice
 	/// <param name="Limit">How many tracks a playlist adds at most.</param>
 	public sealed record PlaylistAdded(int Count, int Limit) : ChatNotice;
 
-	/// <summary>The track starts right away, as asked.</summary>
+	/// <summary>What a search found starts right away, as asked.</summary>
 	public sealed record PlaysNow(TrackInfo Track) : ChatNotice;
 
 	/// <param name="RequestedBy">The name of whoever asked for it.</param>
@@ -27,7 +28,7 @@ public abstract record ChatNotice
 	/// <summary>Nothing could be found for a link or search that was accepted at first.</summary>
 	public sealed record NotFound(string Link, MediaFailure Failure) : ChatNotice;
 
-	/// <summary>A track was skipped because it could not be played.</summary>
+	/// <summary>A track was skipped because it could not be played. The channel reads it of the first one of several in a row.</summary>
 	public sealed record TrackFailed(TrackInfo Track, MediaFailure Failure) : ChatNotice;
 
 	/// <summary>What plays now, or that nothing does.</summary>
@@ -64,39 +65,14 @@ public abstract record ChatNotice
 	/// <param name="Command">One of the names the texts know.</param>
 	public sealed record Usage(string Command) : ChatNotice;
 
-	/// <summary>An item has another place in the queue, as asked.</summary>
-	/// <param name="Position">1 for the item that plays next.</param>
-	public sealed record Moved(QueueItem Item, int Position) : ChatNotice;
-
-	public sealed record Shuffled(int Count) : ChatNotice;
-
-	public sealed record Cleared(int Count) : ChatNotice;
-
+	/// <summary>What repeating was switched to by a command that did not say it.</summary>
 	public sealed record Repeating(RepeatMode Mode) : ChatNotice;
-
-	/// <summary>The current item goes on at another position, as asked.</summary>
-	public sealed record WentTo(TimeSpan Position) : ChatNotice;
 
 	/// <summary>The bot was asked to come, but is in the channel of the requester already.</summary>
 	public sealed record AlreadyHere : ChatNotice;
 
-	/// <summary>The player was paused as asked.</summary>
-	public sealed record Paused : ChatNotice;
-
-	/// <summary>The player plays again, or starts the queue, as asked.</summary>
-	public sealed record Resumed : ChatNotice;
-
-	/// <summary>The player was stopped as asked.</summary>
-	public sealed record Stopped : ChatNotice;
-
+	/// <summary>How loud it is.</summary>
 	public sealed record VolumeSet(int Volume) : ChatNotice;
-
-	/// <summary>The item was taken out of the queue as asked.</summary>
-	public sealed record Removed(QueueItem Item) : ChatNotice;
-
-	/// <summary>The items were skipped as asked.</summary>
-	/// <param name="Items">At least one.</param>
-	public sealed record Skipped(IReadOnlyList<QueueItem> Items) : ChatNotice;
 }
 
 /// <summary>Port: the words of the chat notices.</summary>

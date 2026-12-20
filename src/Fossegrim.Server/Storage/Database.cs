@@ -173,6 +173,10 @@ internal sealed class Database(DataDirectory directory)
 		DROP TABLE logins;
 		ALTER TABLE new_logins RENAME TO logins;
 		""",
+		// The bots write as little as possible. Whoever wants to read every new track in the channel turns it on again.
+		"""
+		UPDATE server_settings SET now_playing_message = 0;
+		""",
 	];
 
 	/// <summary>How many of the scripts the original Fossegrim has as well.</summary>

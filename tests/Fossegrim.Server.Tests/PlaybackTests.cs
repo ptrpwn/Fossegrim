@@ -68,7 +68,7 @@ public sealed class PlaybackTests : BotTest
 	}
 
 	[Fact]
-	public async Task AddInTheChannelIsConfirmedInTheChannel()
+	public async Task LinkIsAddedWithoutAWord()
 	{
 		var (server, bot) = await StartWithBot();
 		server.Media.Add(Zoo, "Me at the zoo", ZooLength);
@@ -76,19 +76,20 @@ public sealed class PlaybackTests : BotTest
 
 		connection.Say($"!add {Zoo}");
 
-		Assert.Equal(new SentChat(ChatTarget.Channel.Instance, "Added: Me at the zoo (0:\u206019), number 1 in the playlist"), await connection.NextChat());
-		var item = Assert.Single(await bot.Queue());
+		var state = await bot.Has(state => state.Queue is [{ State: QueueItemState.Ready }], "with the track");
+		var item = state.Queue[0];
 		Assert.Equal(new QueueItem(item.Id, Zoo, "Me at the zoo", ZooLength, "Alice", QueueItemState.Ready), item);
+		Assert.Empty(connection.SentChats);
 	}
 
 	[Fact]
-	public async Task PrivateAddIsConfirmedPrivately()
+	public async Task WhatAPrivateSearchFoundIsToldPrivately()
 	{
 		var (server, _) = await StartWithBot();
-		server.Media.Add(Zoo, "Me at the zoo", ZooLength);
+		server.Media.AddSearch("the zoo", Zoo, "Me at the zoo", ZooLength);
 		var connection = server.Voice.Connection;
 
-		connection.Say($"!ADD   {Zoo}  ", isPrivate: true);
+		connection.Say("!ADD   the zoo  ", isPrivate: true);
 
 		Assert.Equal(new SentChat(new ChatTarget.User("7"), "Added: Me at the zoo (0:\u206019), number 1 in the playlist"), await connection.NextChat());
 	}
@@ -148,8 +149,8 @@ public sealed class PlaybackTests : BotTest
 		connection.Say($"!exec {Zoo}");
 		connection.Say($"!add {Zoo}");
 
-		Assert.Equal("Added: Me at the zoo (0:\u206019), number 1 in the playlist", (await connection.NextChat()).Text);
-		Assert.Single(await bot.Queue());
+		await bot.Has(state => state.Queue is [{ State: QueueItemState.Ready }], "with the last one alone");
+		Assert.Single(server.Media.Resolved);
 	}
 
 	[Fact]
@@ -172,9 +173,8 @@ public sealed class PlaybackTests : BotTest
 
 		connection.FakeAudio.Start();
 
-		Assert.Equal(new SentChat(ChatTarget.Channel.Instance, "Now playing: Me at the zoo, requested by Web"),
-			await connection.NextChat());
 		Assert.Equal("Me at the zoo", await connection.NextDescription());
+		Assert.Empty(connection.SentChats);
 		var playing = await bot.Plays(PlayerState.Playing);
 		var current = new QueueItem(itemId, Zoo, "Me at the zoo", ZooLength, "Web", QueueItemState.Ready);
 		Assert.Equal(new NowPlaying(PlayerState.Playing, current, 50, TimeSpan.Zero, Contracts.RepeatMode.Off), playing.Player);

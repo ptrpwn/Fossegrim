@@ -96,44 +96,9 @@
     <value>Found this. Choose with !play 2 or !add 2:</value>
     <comment>Before the numbered results of !search</comment>
   </data>
-  <data name="Paused" xml:space="preserve">
-    <value>Paused.</value>
-  </data>
-  <data name="Resumed" xml:space="preserve">
-    <value>Resumed.</value>
-  </data>
-  <data name="Stopped" xml:space="preserve">
-    <value>Stopped. !play goes on.</value>
-  </data>
   <data name="VolumeSet" xml:space="preserve">
     <value>Volume: {0}.</value>
     <comment>{0} volume</comment>
-  </data>
-  <data name="Removed" xml:space="preserve">
-    <value>Removed: {0}.</value>
-    <comment>{0} title or link</comment>
-  </data>
-  <data name="Skipped" xml:space="preserve">
-    <value>Skipped: {0}.</value>
-    <comment>{0} title or link</comment>
-  </data>
-  <data name="SkippedMany" xml:space="preserve">
-    <value>Skipped: {0} tracks.</value>
-    <comment>{0} number of tracks</comment>
-  </data>
-  <data name="Moved" xml:space="preserve">
-    <value>Moved: {0} is now number {1}.</value>
-    <comment>{0} title or link, {1} number in the playlist</comment>
-  </data>
-  <data name="Shuffled" xml:space="preserve">
-    <value>The playlist is shuffled.</value>
-  </data>
-  <data name="Cleared" xml:space="preserve">
-    <value>The playlist is empty now.</value>
-  </data>
-  <data name="WentTo" xml:space="preserve">
-    <value>Going on at {0}.</value>
-    <comment>{0} position in the track</comment>
   </data>
   <data name="AlreadyHere" xml:space="preserve">
     <value>I am already in your channel.</value>
@@ -197,7 +162,8 @@
 !remove 3, !move 5 1, !shuffle, !clear
 !history – what played before
 !come – come into your channel, !home – go back
-!help play – more about one command</value>
+!help play – more about one command
+When I say nothing, it worked.</value>
     <comment>Answer of !help, at most 1024 characters</comment>
   </data>
   <data name="Usage.play" xml:space="preserve">

@@ -10,7 +10,7 @@ public sealed class ChatCommandTests : PlayerTest
 	private static readonly ChatTarget Alice = new ChatTarget.User("7");
 
 	[Fact]
-	public async Task PauseAndResumeAreConfirmedWhereTheyCameFrom()
+	public async Task PauseAndResumeWorkWithoutAWord()
 	{
 		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
@@ -18,15 +18,14 @@ public sealed class ChatCommandTests : PlayerTest
 
 		connection.Say("!pause");
 
-		Assert.Equal(new SentChat(Channel, "Paused."), await connection.NextChat());
 		await bot.Plays(PlayerState.Paused);
 		Assert.True(connection.FakeAudio.Paused);
 
 		connection.Say("!resume", isPrivate: true);
 
-		Assert.Equal(new SentChat(Alice, "Resumed."), await connection.NextChat());
 		await bot.Plays(PlayerState.Playing);
 		Assert.False(connection.FakeAudio.Paused);
+		await WroteNothing(server);
 	}
 
 	[Fact]
@@ -48,9 +47,7 @@ public sealed class ChatCommandTests : PlayerTest
 		hold.Set();
 		(await busy).Dispose();
 
-		Assert.Equal(
-			[new SentChat(Channel, "Skipped: Me at the zoo."), new SentChat(new ChatTarget.User("8"), "That track is not playing any more.")],
-			(await Task.WhenAll(connection.NextChat(), connection.NextChat())).OrderBy(chat => chat.Text));
+		Assert.Equal(new SentChat(new ChatTarget.User("8"), "That track is not playing any more."), await connection.NextChat());
 		var state = await bot.State();
 		Assert.Equal("Never Gonna Give You Up", state.Player.Current?.Title);
 		Assert.Equal([third], state.Queue.Select(item => item.Id));
@@ -83,7 +80,7 @@ public sealed class ChatCommandTests : PlayerTest
 	}
 
 	[Fact]
-	public async Task StopIsConfirmedWhereItCameFrom()
+	public async Task StopWorksWithoutAWord()
 	{
 		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
@@ -91,21 +88,25 @@ public sealed class ChatCommandTests : PlayerTest
 
 		connection.Say("!stop", isPrivate: true);
 
-		Assert.Equal(new SentChat(Alice, "Stopped. !play goes on."), await connection.NextChat());
 		await bot.Plays(PlayerState.Idle);
+		await WroteNothing(server);
 	}
 
 	[Fact]
-	public async Task VolumeIsConfirmedWhereItCameFrom()
+	public async Task VolumeIsSetWithoutAWordAndToldWhenAsked()
 	{
 		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
 
 		connection.Say("!volume 40");
 
-		Assert.Equal(new SentChat(Channel, "Volume: 40."), await connection.NextChat());
-		Assert.Equal(40, (await bot.State()).Player.Volume);
+		await bot.Has(state => state.Player.Volume == 40, "at volume 40");
 		Assert.Equal(40, connection.FakeAudio.Volume);
+		await WroteNothing(server);
+
+		connection.Say("!volume");
+
+		Assert.Equal(new SentChat(Channel, "Volume: 40."), await connection.NextChat());
 	}
 
 	[Theory]
@@ -124,7 +125,6 @@ public sealed class ChatCommandTests : PlayerTest
 	}
 
 	[Theory]
-	[InlineData("!volume", 50)]
 	[InlineData("!vol +15", 65)]
 	[InlineData("!v -5", 45)]
 	[InlineData("!volume up", 60)]
@@ -132,14 +132,13 @@ public sealed class ChatCommandTests : PlayerTest
 	[InlineData("!volume 70%", 70)]
 	[InlineData("!volume +90", 100)]
 	[InlineData("!volume -90", 0)]
-	public async Task VolumeCanBeAskedForAndChangedByAnAmount(string message, int volume)
+	public async Task VolumeCanBeChangedByAnAmount(string message, int volume)
 	{
 		var (server, bot) = await StartWithBot();
 
 		server.Voice.Connection.Say(message);
 
-		Assert.Equal(new SentChat(Channel, $"Volume: {volume}."), await server.Voice.Connection.NextChat());
-		Assert.Equal(volume, (await bot.State()).Player.Volume);
+		await bot.Has(state => state.Player.Volume == volume, $"at volume {volume}");
 	}
 
 	[Fact]
@@ -153,8 +152,8 @@ public sealed class ChatCommandTests : PlayerTest
 
 		connection.Say("!remove 2");
 
-		Assert.Equal(new SentChat(Channel, "Removed: Gangnam Style."), await connection.NextChat());
-		var state = await bot.State();
+		var state = await bot.Has(state => state.Queue.Count == 1, "without the second one");
+		await WroteNothing(server);
 		Assert.Equal("Me at the zoo", state.Player.Current?.Title);
 		Assert.Equal([second], state.Queue.Select(item => item.Id));
 	}
@@ -299,7 +298,7 @@ public sealed class ChatCommandTests : PlayerTest
 		// The next one names its artist itself.
 		await Queued(server, bot, Next, "Rick Astley - Never Gonna Give You Up");
 		connection.Say("!next");
-		Assert.Equal(new SentChat(Channel, "Skipped: N.Y. State of Mind."), await connection.NextChat());
+		await bot.Has(state => state.Queue.Count == 0, "with the next one");
 		connection.Say("!this");
 		Assert.Equal(new SentChat(Channel, $"Rick Astley - Never Gonna Give You Up ([URL]{Next}[/URL])"), await connection.NextChat());
 	}
@@ -400,11 +399,11 @@ public sealed class ChatCommandTests : PlayerTest
 	}
 
 	[Theory]
-	[InlineData("!fwd", "Skipped: Me at the zoo.", "Never Gonna Give You Up", 1)]
-	[InlineData("!next 1", "Skipped: Me at the zoo.", "Never Gonna Give You Up", 1)]
-	[InlineData("!next 2", "Skipped: 2 tracks.", "Gangnam Style", 0)]
-	[InlineData("!ffwd", "Skipped: 2 tracks.", "Gangnam Style", 0)]
-	public async Task NextGoesOnByAsManyTracksAsAsked(string message, string answer, string title, int left)
+	[InlineData("!fwd", "Never Gonna Give You Up", 1)]
+	[InlineData("!next 1", "Never Gonna Give You Up", 1)]
+	[InlineData("!next 2", "Gangnam Style", 0)]
+	[InlineData("!ffwd", "Gangnam Style", 0)]
+	public async Task NextGoesOnByAsManyTracksAsAsked(string message, string title, int left)
 	{
 		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
@@ -414,10 +413,8 @@ public sealed class ChatCommandTests : PlayerTest
 
 		connection.Say(message);
 
-		Assert.Equal(new SentChat(Channel, answer), await connection.NextChat());
-		var state = await bot.State();
-		Assert.Equal(title, state.Player.Current?.Title);
-		Assert.Equal(left, state.Queue.Count);
+		await bot.Has(state => state.Player.Current?.Title == title && state.Queue.Count == left, $"going on with {title}");
+		await WroteNothing(server);
 		// What was skipped counts as played: one can go back to the track right before.
 		using (await bot.Player("previous"))
 			Assert.Equal(left == 1 ? "Me at the zoo" : "Never Gonna Give You Up", (await bot.State()).Player.Current?.Title);
@@ -436,8 +433,8 @@ public sealed class ChatCommandTests : PlayerTest
 
 		server.Voice.Connection.Say("!ffwd");
 
-		await server.Voice.Connection.NextChat();
-		Assert.Equal(["Me at the zoo", "Never Gonna Give You Up"], (await bot.State()).Queue.Select(item => item.Title));
+		var state = await bot.Has(state => state.Player.Current?.Title == "Gangnam Style", "going on with the third one");
+		Assert.Equal(["Me at the zoo", "Never Gonna Give You Up"], state.Queue.Select(item => item.Title));
 	}
 
 	[Theory]
@@ -474,23 +471,20 @@ public sealed class ChatCommandTests : PlayerTest
 	}
 
 	[Fact]
-	public async Task OwnerCanTurnTheNowPlayingMessageOff()
+	public async Task NewTracksAreWrittenIntoTheChannelOnlyWhenThatIsTurnedOn()
 	{
-		var server = StartServer();
-		using var owner = server.CreateSignedInClient();
-		var bot = await BotClient.Create(server, owner, Settings);
+		var (server, bot) = await StartWithBot();
 		var connection = server.Voice.Connection;
-		(await owner.Put("/api/v1/server/settings", new { nowPlayingMessage = new { enabled = false } })).EnsureSuccessStatusCode();
-		server.Media.Add(Zoo, "Me at the zoo");
-		await ConnectSuccessfully(server, bot);
 
-		using var response = await bot.Enqueue(Zoo);
-		await connection.FakeAudio.NextPlayed();
-		connection.FakeAudio.Start();
-
-		// The description is set after the message would have been sent.
-		Assert.Equal("Me at the zoo", await connection.NextDescription());
+		// This takes the description, which is set after the message would have been sent.
+		await Playing(server, bot);
 		Assert.Empty(connection.SentChats);
+
+		await AnnounceTracks(server);
+		using (await bot.Player("stop"))
+			Assert.Equal("", await connection.NextDescription());
+		await Playing(server, bot, Next, "Never Gonna Give You Up");
+		Assert.Equal([new SentChat(Channel, "Now playing: Never Gonna Give You Up, requested by Web")], connection.SentChats);
 	}
 
 	[Theory]
@@ -531,8 +525,8 @@ public sealed class ChatCommandTests : PlayerTest
 
 		connection.Say(message);
 
-		Assert.Equal(new SentChat(Channel, $"Going on at 0:\u2060{seconds:00}."), await connection.NextChat());
 		Assert.Equal(TimeSpan.FromSeconds(seconds), Assert.IsType<FakeAudioSource>(await connection.FakeAudio.NextPlayed()).Start);
+		await WroteNothing(server);
 	}
 
 	[Fact]
@@ -553,7 +547,9 @@ public sealed class ChatCommandTests : PlayerTest
 
 		connection.Say("!add 2");
 
-		Assert.Equal("Added: Never Gonna Give You Up, number 1 in the playlist", (await connection.NextChat()).Text);
+		// Who chose it knows what it is.
+		await bot.Has(state => state.Queue is [{ Title: "Never Gonna Give You Up" }], "with the second one");
+		await WroteNothing(server);
 
 		// After a while it is the number in the playlist again.
 		Clock.Advance(TimeSpan.FromMinutes(10));

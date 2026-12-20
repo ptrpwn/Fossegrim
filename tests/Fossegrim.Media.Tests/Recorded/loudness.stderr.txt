@@ -1,0 +1,29 @@
+Input #0, matroska,webm, from 'https://stream.example/audio':
+  Metadata:
+    ENCODER         : Lavf63.22.100
+  Duration: 00:04:45.30, start: 0.000000, bitrate: 113 kb/s
+  Stream #0:0(eng): Audio: opus, 48000 Hz, stereo, fltp (default)
+    Metadata:
+      DURATION        : 00:04:45.301000000
+[aost#0:0/pcm_s16le @ 0x56437089f040] Discarding stream metadata 'DURATION' because the stream is being re-encoded. Use '-keep_metadata DURATION' to keep it.
+Stream mapping:
+  Stream #0:0 -> #0:0 (opus (native) -> pcm_s16le (native))
+Output #0, null, to 'pipe:':
+  Metadata:
+    encoder         : Lavf63.22.100
+  Stream #0:0(eng): Audio: pcm_s16le, 48000 Hz, stereo, s16, 1536 kb/s (default)
+    Metadata:
+      encoder         : Lavc63.31.102 pcm_s16le
+[Parsed_ebur128_2 @ 0x7f60780139c0] Summary:
+
+  Integrated loudness:
+    I:         -21.9 LUFS
+    Threshold: -32.1 LUFS
+
+  Loudness range:
+    LRA:         2.6 LU
+    Threshold: -42.1 LUFS
+    LRA low:   -23.3 LUFS
+    LRA high:  -20.6 LUFS
+[out#0/null @ 0x56437089ee80] video:0KiB audio:53492KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+size=N/A time=00:04:45.29 bitrate=N/A speed= 375x elapsed=0:00:00.76    

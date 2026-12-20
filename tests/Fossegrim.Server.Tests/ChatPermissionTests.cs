@@ -49,21 +49,21 @@ public sealed class ChatPermissionTests : PlayerTest
 	}
 
 	[Theory]
-	[InlineData("!pause", "Paused.")]
-	[InlineData("!stop", "Stopped. !play goes on.")]
-	[InlineData("!volume 40", "Volume: 40.")]
-	[InlineData("!skip", "Skipped: Me at the zoo.")]
-	public async Task MembersOfDjGroupsAndDjUsersControlThePlayer(string command, string answer)
+	[InlineData("!pause", PlayerState.Paused)]
+	[InlineData("!stop", PlayerState.Idle)]
+	[InlineData("!skip", PlayerState.Idle)]
+	public async Task MembersOfDjGroupsAndDjUsersControlThePlayer(string command, PlayerState after)
 	{
 		var (server, bot) = await Selected();
 		var connection = server.Voice.Connection;
 		await Playing(server, bot);
 
 		connection.Say(command, Dora);
-		Assert.Equal(new SentChat(Channel, answer), await connection.NextChat());
+		await bot.Plays(after);
 
 		connection.Say("!volume 30", Bob);
-		Assert.Equal(new SentChat(Channel, "Volume: 30."), await connection.NextChat());
+		await bot.Has(state => state.Player.Volume == 30, "at volume 30");
+		await WroteNothing(server, Bob);
 	}
 
 	[Fact]
@@ -87,7 +87,7 @@ public sealed class ChatPermissionTests : PlayerTest
 
 		connection.Say("!pause", Lena);
 
-		Assert.Equal(new SentChat(Channel, "Paused."), await connection.NextChat());
+		await bot.Plays(PlayerState.Paused);
 	}
 
 	[Fact]
@@ -99,7 +99,7 @@ public sealed class ChatPermissionTests : PlayerTest
 
 		connection.Say($"!play {Next}", Lena);
 
-		Assert.Equal(new SentChat(Channel, "Added: Never Gonna Give You Up (3:\u206033), number 1 in the playlist"), await connection.NextChat());
+		await bot.Has(state => state.Queue is [{ Title: "Never Gonna Give You Up" }], "with the track");
 	}
 
 	/// <summary>Who may only add cannot push in front of what others asked for.</summary>
@@ -131,7 +131,7 @@ public sealed class ChatPermissionTests : PlayerTest
 		Assert.Empty(await bot.Queue());
 
 		connection.Say($"!add {Next}", Dora);
-		Assert.Equal(new SentChat(Channel, "Added: Never Gonna Give You Up (3:\u206033), number 1 in the playlist"), await connection.NextChat());
+		await bot.Has(state => state.Queue is [{ Title: "Never Gonna Give You Up" }], "with the track");
 	}
 
 	[Fact]
@@ -147,7 +147,7 @@ public sealed class ChatPermissionTests : PlayerTest
 
 		await PlayedBy(server, bot, Lena, Next, "Never Gonna Give You Up");
 		connection.Say("!skip", Lena);
-		Assert.Equal(new SentChat(Channel, "Skipped: Never Gonna Give You Up."), await connection.NextChat());
+		await bot.Plays(PlayerState.Idle);
 	}
 
 	[Fact]
@@ -177,14 +177,14 @@ public sealed class ChatPermissionTests : PlayerTest
 		var others = await Queued(server, bot, Next, "Never Gonna Give You Up");
 		server.Media.Add(Third, "Gangnam Style", TimeSpan.FromSeconds(252));
 		connection.Say($"!add {Third}", Lena);
-		Assert.StartsWith("Added: Gangnam Style", (await connection.NextChat()).Text);
+		await bot.Has(state => state.Queue is [_, { Title: "Gangnam Style" }], "with the second one");
 
 		connection.Say("!remove 1", Lena);
 		Assert.Equal(new SentChat(Private(Lena), NotOwn), await connection.NextChat());
 
 		connection.Say("!remove 2", Lena);
-		Assert.Equal(new SentChat(Channel, "Removed: Gangnam Style."), await connection.NextChat());
-		Assert.Equal([others], (await bot.Queue()).Select(item => item.Id));
+		var state = await bot.Has(state => state.Queue.Count == 1, "without the second one");
+		Assert.Equal(others, state.Queue[0].Id);
 	}
 
 	[Fact]
@@ -196,10 +196,10 @@ public sealed class ChatPermissionTests : PlayerTest
 		await Queued(server, bot, Next, "Never Gonna Give You Up");
 
 		connection.Say("!remove 1", Dora);
-		Assert.Equal(new SentChat(Channel, "Removed: Never Gonna Give You Up."), await connection.NextChat());
+		await bot.Has(state => state.Queue.Count == 0, "with an empty queue");
 
 		connection.Say("!skip", Dora);
-		Assert.Equal(new SentChat(Channel, "Skipped: Me at the zoo."), await connection.NextChat());
+		await bot.Plays(PlayerState.Idle);
 	}
 
 	public static TheoryData<string> Queries => ["!np", "!this", "!status", "!playlist", "!history", "!help"];
@@ -362,7 +362,7 @@ public sealed class ChatPermissionTests : PlayerTest
 
 		connection.Say("!pause", Otto, isPrivate: true);
 
-		Assert.Equal(new SentChat(Private(Otto), "Paused."), await connection.NextChat());
+		await bot.Plays(PlayerState.Paused);
 	}
 
 	[Theory]
@@ -420,13 +420,12 @@ public sealed class ChatPermissionTests : PlayerTest
 		var connection = server.Voice.Connection;
 		server.Media.Add(link, title, TimeSpan.FromSeconds(213));
 		connection.Say($"!add {link}", user);
-		Assert.StartsWith($"Added: {title}", (await connection.NextChat()).Text);
-		var current = (await bot.State()).Player.Current!.Id;
+		var state = await bot.Has(state => state.Queue.Any(item => item.Title == title), $"with {title}");
+		var current = state.Player.Current!.Id;
 		using (var skipped = await bot.Player("skip", new { currentItemId = current }))
 			skipped.EnsureSuccessStatusCode();
 		await connection.FakeAudio.NextPlayed();
 		connection.FakeAudio.Start();
-		Assert.StartsWith("Now playing:", (await connection.NextChat()).Text);
 		Assert.Equal(title, await connection.NextDescription());
 	}
 

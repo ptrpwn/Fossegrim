@@ -3,8 +3,8 @@ using Fossegrim.Core.Media;
 namespace Fossegrim.Core.Bots;
 
 /// <summary>
-/// Where the audio of an item can be read, got before it is needed: for the item that plays next, while the current one
-/// plays, or kept of the items that played last for a jump to another position and for going back. A start that has one does
+/// Where the audio of an item can be read and how loud it is, got before it is needed: for the item that plays next, while
+/// the current one plays, or kept of the items that played last for a jump to another position and for going back. A start that has one does
 /// not wait for the media source, which takes seconds. Such an address expires, so it is used only for a while.
 /// </summary>
 /// <param name="stream">Completes with <c>null</c> when the address could not be got or was given up; never fails.</param>

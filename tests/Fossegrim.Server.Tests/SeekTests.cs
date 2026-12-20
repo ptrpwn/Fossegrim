@@ -11,6 +11,7 @@ public sealed class SeekTests : PlayerTest
 	public async Task TrackThatPlaysGoesOnAtThePositionFromTheStreamItPlaysFrom()
 	{
 		var (server, bot) = await StartWithBot();
+		await AnnounceTracks(server);
 		var connection = server.Voice.Connection;
 		var item = await Playing(server, bot);
 		var first = await server.Media.NextOpened();
@@ -31,7 +32,7 @@ public sealed class SeekTests : PlayerTest
 		var state = await bot.Has(state => state.Player.Position == TimeSpan.FromSeconds(12), "at 12 seconds");
 		Assert.Equal((PlayerState.Playing, item), (state.Player.State, state.Player.Current?.Id));
 		// The track goes on; it does not start again.
-		Assert.Empty(connection.SentChats.Skip(1));
+		Assert.Single(connection.SentChats);
 	}
 
 	[Fact]

@@ -266,7 +266,7 @@ public sealed class PlayerControlTests : PlayerTest
 
 		connection.FakeAudio.Start();
 
-		Assert.StartsWith("Now playing: Me at the zoo", (await connection.NextChat()).Text);
+		Assert.Equal("Me at the zoo", await connection.NextDescription());
 		Assert.Equal(PlayerState.Paused, (await bot.State()).Player.State);
 		using var resumed = await bot.Player("resume");
 		Assert.Equal(PlayerState.Playing, (await resumed.Read<NowPlaying>()).State);

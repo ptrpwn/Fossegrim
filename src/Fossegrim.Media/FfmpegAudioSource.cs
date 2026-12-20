@@ -15,7 +15,8 @@ namespace Fossegrim.Media;
 
 /// <summary>
 /// Decodes a stream with ffmpeg into 48 kHz 16-bit stereo PCM. ffmpeg may only open web addresses, so that a stream
-/// address can never make it read local files or use other protocols.
+/// address can never make it read local files or use other protocols. Every track comes out equally loud: see
+/// <see cref="TrackLoudness"/>.
 /// </summary>
 public sealed class FfmpegAudioSourceFactory(IProcessRunner runner, MediaTools tools, TimeProvider time) : IAudioSourceFactory
 {
@@ -28,6 +29,11 @@ public sealed class FfmpegAudioSourceFactory(IProcessRunner runner, MediaTools t
 	/// <summary>How long ffmpeg may take to exit after it closed its output.</summary>
 	internal static readonly TimeSpan ExitTimeout = TimeSpan.FromSeconds(1);
 
+	/// <summary>
+	/// How long ffmpeg may take to measure a stream. A song takes a second or two, and a start may wait for it.
+	/// </summary>
+	internal static readonly ProcessLimits MeasureLimits = new(TimeSpan.FromSeconds(10), 1024, 64 * 1024);
+
 	private const int MaxErrorBytes = 16 * 1024;
 	private const int FirstReadSize = 3840;
 
@@ -35,23 +41,47 @@ public sealed class FfmpegAudioSourceFactory(IProcessRunner runner, MediaTools t
 	// HTTP errors. It waits 0, 1, 3 and 7 seconds between the tries, which ends well within StartTimeout.
 	private static readonly string[] PreLinkConf =
 	[
-		"-hide_banner", "-nostats", "-nostdin", "-loglevel", "error", "-threads", "1", "-protocol_whitelist", "https,tls,tcp,http",
+		"-hide_banner", "-nostats", "-nostdin", "-threads", "1", "-protocol_whitelist", "https,tls,tcp,http",
 		"-reconnect", "1", "-reconnect_on_http_error", "4xx,5xx", "-reconnect_delay_max", "8",
 	];
-	private static readonly string[] PostLinkConf = ["-vn", "-ac", "2", "-ar", "48000", "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1"];
+	private static readonly string[] PostLinkConf = ["-ac", "2", "-ar", "48000", "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1"];
+
+	// About the first ten minutes, which say enough about a longer track. YouTube slows down whoever asks for more at once.
+	private static readonly string[] MeasuredPart = ["-end_offset", "10485760"];
+
+	public async Task<StreamInfo> MeasureAsync(StreamInfo stream, CancellationToken cancellationToken)
+	{
+		CheckAddress(stream);
+		try
+		{
+			// The result is in the log, at the level "info".
+			var measured = await runner.RunAsync(new ProcessRequest(tools.Ffmpeg,
+			[
+				"-loglevel", "info", .. PreLinkConf, .. MeasuredPart, "-i", stream.Url.AbsoluteUri,
+				"-vn", "-af", TrackLoudness.Meter, "-f", "null", "-",
+			]), MeasureLimits, cancellationToken);
+			return measured.ExitCode == 0 ? stream with { Loudness = TrackLoudness.Read(measured.Error) } : stream;
+		}
+		catch (MediaException)
+		{
+			// It took too long, or ffmpeg did not start. Playing it says what is wrong, if anything is.
+			return stream;
+		}
+	}
 
 	public async Task<IAudioSource> OpenAsync(StreamInfo stream, TimeSpan start, CancellationToken cancellationToken)
 	{
-		var url = stream.Url;
-		if (url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp)
-			throw new MediaException(MediaProblem.NoAudio, "The stream is not a web address.");
-
+		CheckAddress(stream);
 		string[] seek = start > TimeSpan.Zero
 			? ["-ss", start.ToString(@"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture)]
 			: [];
 		using var timeout = new CancellationTokenSource(StartTimeout, time);
 		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
-		var process = runner.Start(new ProcessRequest(tools.Ffmpeg, [.. PreLinkConf, .. seek, "-i", url.AbsoluteUri, .. PostLinkConf]), MaxErrorBytes);
+		var process = runner.Start(new ProcessRequest(tools.Ffmpeg,
+		[
+			"-loglevel", "error", .. PreLinkConf, .. seek, "-i", stream.Url.AbsoluteUri,
+			"-vn", "-af", TrackLoudness.FilterFor(stream.Loudness), .. PostLinkConf,
+		]), MaxErrorBytes);
 		try
 		{
 			// Waits here rather than on the audio thread, which would only send silence meanwhile.
@@ -71,6 +101,12 @@ public sealed class FfmpegAudioSourceFactory(IProcessRunner runner, MediaTools t
 			process.Dispose();
 			throw;
 		}
+	}
+
+	private static void CheckAddress(StreamInfo stream)
+	{
+		if (stream.Url.Scheme != Uri.UriSchemeHttps && stream.Url.Scheme != Uri.UriSchemeHttp)
+			throw new MediaException(MediaProblem.NoAudio, "The stream is not a web address.");
 	}
 
 	/// <summary>What ffmpeg said when it ended without audio.</summary>
