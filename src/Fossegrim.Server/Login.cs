@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using Fossegrim.Core;
 using Fossegrim.Core.Logins;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 
 namespace Fossegrim.Server;
@@ -34,17 +35,35 @@ internal static class WebUser
 		endpoint.RequireAuthorization(policy => policy.RequireRole(nameof(AccountRole.Admin)));
 }
 
-/// <summary>The cookie that stands for a login. No script can read it, and no other site can have it sent.</summary>
+/// <summary>
+/// The cookie that stands for a login, and the one by which a browser that signed in before is known again. No script can
+/// read them, and no other site can have them sent.
+/// </summary>
 internal static class LoginCookie
 {
 	private const string Name = "fossegrim_login";
+	private const string DeviceName = "fossegrim_device";
 
-	public static string? Read(HttpRequest request) => request.Cookies[Name] is { Length: > 0 } token ? token : null;
+	/// <summary>No browser keeps a cookie for longer.</summary>
+	private static readonly TimeSpan DeviceLifetime = TimeSpan.FromDays(400);
 
-	public static void Write(HttpContext context, string token) =>
+	public static string? Read(HttpRequest request) => Read(request, Name);
+
+	public static void Write(HttpContext context, string token)
+	{
 		context.Response.Cookies.Append(Name, token, Options(context, LoginService.Lifetime));
+		// No proxy on the way may keep the answer, and the login with it, for someone else.
+		context.Response.Headers.CacheControl = "no-store";
+	}
 
 	public static void Delete(HttpContext context) => context.Response.Cookies.Delete(Name, Options(context, null));
+
+	public static string? ReadDevice(HttpRequest request) => Read(request, DeviceName);
+
+	public static void WriteDevice(HttpContext context, string device) =>
+		context.Response.Cookies.Append(DeviceName, device, Options(context, DeviceLifetime));
+
+	private static string? Read(HttpRequest request, string name) => request.Cookies[name] is { Length: > 0 } value ? value : null;
 
 	private static CookieOptions Options(HttpContext context, TimeSpan? maxAge) => new()
 	{
@@ -67,10 +86,14 @@ internal sealed class LoginCookieHandler(
 
 	protected override Task<AuthenticateResult> HandleAuthenticateAsync()
 	{
-		if (LoginCookie.Read(Request) is not { } token)
+		// What is for everyone, as the files of the pages, is no use of a login.
+		if (Context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null || LoginCookie.Read(Request) is not { } token)
 			return Task.FromResult(AuthenticateResult.NoResult());
-		if (logins.SignedInAs(token) is not { } role)
+		if (logins.Use(token, out var isExtended) is not { } role)
 			return Task.FromResult(AuthenticateResult.Fail("The login has ended."));
+		// Otherwise the browser would forget it some day, however often it is used.
+		if (isExtended)
+			LoginCookie.Write(Context, token);
 		var identity = new ClaimsIdentity([new Claim(ClaimTypes.Role, role.ToString())], Scheme.Name);
 		return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name)));
 	}

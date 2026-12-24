@@ -54,6 +54,17 @@ public abstract record BotEvent
 		public override long Version { get; } = Version;
 	}
 
+	/// <summary>
+	/// The player stopped by itself, because one track after the other could not be played. They are all in the queue again.
+	/// </summary>
+	/// <param name="Failure">Says why the last one could not be played, without secrets.</param>
+	public sealed record PlaybackStopped(Guid BotId, long Version, Media.MediaFailure Failure) : BotEvent
+	{
+		public override Guid BotId { get; } = BotId;
+
+		public override long Version { get; } = Version;
+	}
+
 	/// <summary>Nothing could be played for an item, so it was removed from the queue.</summary>
 	/// <param name="Failure">Says why, without secrets.</param>
 	public sealed record NotResolved(Guid BotId, long Version, QueueItem Item, Media.MediaFailure Failure) : BotEvent

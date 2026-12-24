@@ -34,6 +34,9 @@
   <data name="TrackFailed" xml:space="preserve">
     <value>{0} übersprungen: {1}</value>
   </data>
+  <data name="PlaybackStopped" xml:space="preserve">
+    <value>Gerade lässt sich nichts abspielen, darum habe ich angehalten. Die Playlist bleibt, !play versucht es nochmal. Grund: {0}</value>
+  </data>
   <data name="Playing" xml:space="preserve">
     <value>Jetzt läuft: {0}: {1}</value>
   </data>
@@ -281,6 +284,12 @@ Sage ich nichts, hat es geklappt.</value>
   </data>
   <data name="Problem.NotPlayable" xml:space="preserve">
     <value>Das lässt sich nicht mehr abspielen.</value>
+  </data>
+  <data name="Problem.Blocked" xml:space="preserve">
+    <value>YouTube weist den Server gerade ab.</value>
+  </data>
+  <data name="Problem.Unreachable" xml:space="preserve">
+    <value>YouTube ist nicht erreichbar.</value>
   </data>
   <data name="Problem.ToolTooOld" xml:space="preserve">
     <value>yt-dlp ist zu alt für YouTube.</value>

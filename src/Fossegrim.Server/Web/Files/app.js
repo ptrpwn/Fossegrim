@@ -351,12 +351,14 @@ function render(all = false) {
 	const wanted = hasBot ? location.hash.slice(1) || "playlist" : "setup";
 	if (wanted !== view || all)
 		showView(wanted);
-	else if (view === "playlist")
+	else if (view === "playlist" && bot().queue !== listed && !held && !dragged)
 		renderPlaylist();
 }
 
 function showView(name) {
 	view = name;
+	dragged = null;
+	held = false;
 	for (const link of document.querySelectorAll("nav a"))
 		link.toggleAttribute("aria-current", link.hash === `#${name}`);
 	const added = id => {
@@ -441,7 +443,7 @@ function playlistView() {
 			h("button", { type: "button", onclick: () => add("now") }, "Play now"),
 			h("button", { type: "button", onclick: () => add("next") }, "Play next"))),
 		h("section", { id: "found", "aria-label": "Found", hidden: true }),
-		h("section", { id: "queue", "aria-label": "Playlist" }),
+		h("section", { id: "queue", "aria-label": "Playlist", onpointerdown: () => { held = true; } }),
 		h("section", { id: "history", "aria-label": "Played before" }));
 }
 
@@ -461,6 +463,9 @@ async function search(term, button) {
 
 function renderFound() {
 	const section = $("found");
+	// Another view may have been opened while the server searched.
+	if (!section)
+		return;
 	section.hidden = !found;
 	if (!found)
 		return;
@@ -484,8 +489,26 @@ const time = duration => h("span", { class: "time" }, seconds(duration) === null
 /** The ID of the item that is dragged. */
 let dragged = null;
 
+/**
+ * The queue as the page shows it. The list is made anew only when that has changed, and not while something in it is held
+ * down: a button that is gone before it is let go was never clicked.
+ */
+let listed = null;
+let held = false;
+
+// The release after a right click goes to the menu of the browser, not to the page.
+for (const end of ["pointerup", "pointercancel", "contextmenu", "blur"])
+	addEventListener(end, () => {
+		if (!held)
+			return;
+		held = false;
+		// After the click.
+		setTimeout(() => $("app").hidden || render());
+	});
+
 function renderPlaylist() {
 	const { queue } = bot();
+	listed = queue;
 	const section = $("queue");
 	const focused = document.activeElement?.dataset?.focus;
 	const total = queue.reduce((sum, item) => sum + (seconds(item.duration) ?? 0), 0);

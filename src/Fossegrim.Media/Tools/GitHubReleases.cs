@@ -18,7 +18,7 @@ public sealed partial class GitHubReleases : IDisposable
 	private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(30);
 	private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
 	private const int MaxAnswerBytes = 1024 * 1024;
-	private const long MaxProgramBytes = 256 * 1024 * 1024;
+	private const long MaxArchiveBytes = 256 * 1024 * 1024;
 
 	private readonly HttpClient http;
 	private readonly TimeProvider time;
@@ -72,7 +72,7 @@ public sealed partial class GitHubReleases : IDisposable
 		throw new ToolDownloadException($"The release {release.Version} lists no checksum for {asset}.");
 	}
 
-	/// <summary>Writes a file of the release to <paramref name="path"/>, executable on Unix.</summary>
+	/// <summary>Writes a file of the release to <paramref name="path"/>.</summary>
 	/// <returns>The SHA-256 checksum of what was written, in lower case.</returns>
 	/// <exception cref="ToolDownloadException">The file cannot be fetched; nothing then remains at <paramref name="path"/>.</exception>
 	internal async Task<string> DownloadAsync(YtDlpRelease release, string asset, string path, CancellationToken cancellationToken)
@@ -85,11 +85,7 @@ public sealed partial class GitHubReleases : IDisposable
 			using var response = await SendAsync(request, cancellation.Token);
 			await using var body = await response.Content.ReadAsStreamAsync(cancellation.Token);
 			using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-			var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
-			// Windows refuses this setting even when it is null.
-			if (!OperatingSystem.IsWindows())
-				options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-			await using (var file = new FileStream(path, options))
+			await using (var file = new FileStream(path, FileMode.Create, FileAccess.Write))
 			{
 				var buffer = new byte[64 * 1024];
 				long total = 0;
@@ -97,8 +93,8 @@ public sealed partial class GitHubReleases : IDisposable
 				while ((read = await body.ReadAsync(buffer, cancellation.Token)) > 0)
 				{
 					total += read;
-					if (total > MaxProgramBytes)
-						throw new ToolDownloadException($"{asset} is larger than {MaxProgramBytes / 1024 / 1024} MB.");
+					if (total > MaxArchiveBytes)
+						throw new ToolDownloadException($"{asset} is larger than {MaxArchiveBytes / 1024 / 1024} MB.");
 					hash.AppendData(buffer, 0, read);
 					await file.WriteAsync(buffer.AsMemory(0, read), cancellation.Token);
 				}

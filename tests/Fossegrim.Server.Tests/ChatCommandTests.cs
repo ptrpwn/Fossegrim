@@ -529,6 +529,33 @@ public sealed class ChatCommandTests : PlayerTest
 		await WroteNothing(server);
 	}
 
+	/// <summary>Also when it is longer than time has been measured.</summary>
+	[Theory]
+	[InlineData("!seek 9:00:00")]
+	[InlineData("!seek 2147483647")]
+	[InlineData("!seek 2147483647:59:59")]
+	public async Task PositionBeyondTheEndIsAnswered(string message)
+	{
+		var (server, bot) = await StartWithBot();
+		await Playing(server, bot);
+
+		server.Voice.Connection.Say(message);
+
+		Assert.Equal("The track has no such position.", (await server.Voice.Connection.NextChat()).Text);
+	}
+
+	[Fact]
+	public async Task GoingOnByMoreThanAnyTrackLastsGoesToTheEnd()
+	{
+		var (server, bot) = await StartWithBot();
+		await Playing(server, bot);
+		var next = await Queued(server, bot, Next, "Never Gonna Give You Up");
+
+		server.Voice.Connection.Say("!seek +2147483647:59:59");
+
+		await bot.Has(state => state.Player.Current?.Id == next, "the next track");
+	}
+
 	[Fact]
 	public async Task SearchResultIsChosenByItsNumber()
 	{

@@ -22,7 +22,8 @@ internal sealed partial class Bot
 
 	// What was last given to be stored of the playlist, and the storing of it. The next one waits for it, and then stores
 	// what was given last, so that a slow disk is one write behind at most and not every change since.
-	private (QueueItem? Current, ImmutableList<QueueItem> Queue, ImmutableList<QueueItem> Played) storedPlaylist;
+	private (QueueItem? Current, ImmutableList<BrokenItem> Broken, ImmutableList<QueueItem> Queue, ImmutableList<QueueItem> Played)
+		storedPlaylist;
 	private volatile StoredPlaylist playlistToStore = StoredPlaylist.Empty;
 	private Task storingPlaylist = Task.CompletedTask;
 
@@ -42,6 +43,7 @@ internal sealed partial class Bot
 			return Refusal.LinkNotAllowed;
 		try
 		{
+			using var turn = await media.Turn(playsNext: false, stopping.Token);
 			var found = await search.Source.ResolveAsync(search.Query, maxItems, stopping.Token);
 			return found.Tracks.Count > 0 ? new Result<IReadOnlyList<TrackInfo>>.Ok(found.Tracks) : Refusal.SearchFailed;
 		}
@@ -101,8 +103,6 @@ internal sealed partial class Bot
 			origins[item.Id] = origin;
 		if (placement == Placement.Now)
 			playNow.Add(item.Id);
-		// Whoever adds something wants to hear it, also after a stop.
-		held = false;
 		Change(state with { Queue = placement == Placement.Last ? state.Queue.Add(item) : state.Queue.Insert(0, item) });
 		Resolve(item);
 		command.Reply.SetResult(item.Id);
@@ -116,9 +116,12 @@ internal sealed partial class Bot
 	{
 		var tracks = found.Tracks;
 		var now = playNow.Remove(id);
+		var stoppedSince = resolvingAtStop.Remove(id);
 		var index = state.Queue.FindIndex(item => item.Id == id);
 		if (index < 0)
 			return;
+		// Whoever adds something after a stop wants to hear it.
+		held &= stoppedSince && !now;
 		var requested = state.Queue[index];
 		var resolved = tracks.Count == 1
 			? [requested with { Track = tracks[0] }]
@@ -154,6 +157,7 @@ internal sealed partial class Bot
 	private void OnNotResolved(Guid id, MediaFailure failure)
 	{
 		playNow.Remove(id);
+		resolvingAtStop.Remove(id);
 		if (state.Queue.Find(item => item.Id == id) is not { } item)
 			return;
 		Change(state with { Queue = state.Queue.Remove(item) });
@@ -164,14 +168,20 @@ internal sealed partial class Bot
 		StartIfIdle();
 	}
 
-	private void Resolve(QueueItem item) => _ = ResolveAsync(item);
+	// Its place in the line is taken here, on the loop, so that the first link that was added is found first.
+	private void Resolve(QueueItem item) => _ = ResolveAsync(item, media.Turn(playNow.Contains(item.Id), stopping.Token));
 
-	private async Task ResolveAsync(QueueItem item)
+	private async Task ResolveAsync(QueueItem item, Task<IDisposable> itsTurn)
 	{
 		await LeaveTheLoop(Task.CompletedTask);
 		BotMessage result;
 		try
 		{
+			// Before anything can go wrong, so that the turn is always given on.
+			using var turn = await itsTurn;
+			// It may have been removed meanwhile.
+			if (!state.Queue.Exists(queued => queued.Id == item.Id))
+				return;
 			if (media.Find(item.Link) is not Result<SourceOfQuery>.Ok((var source, var query, var isSearch)))
 				throw new MediaException(MediaProblem.NotPlayable, "This link cannot be played any more.");
 			// Of a search, only the first result is used.
@@ -239,12 +249,12 @@ internal sealed partial class Bot
 
 	private void StorePlaylist()
 	{
-		var current = (state.Player.Current, state.Queue, state.Played);
-		if (current == storedPlaylist)
+		var now = (state.Player.Current, broken, state.Queue, state.Played);
+		if (now == storedPlaylist)
 			return;
-		storedPlaylist = current;
-		playlistToStore = new StoredPlaylist(
-			current.Current is null ? current.Queue : current.Queue.Insert(0, current.Current), current.Played);
+		storedPlaylist = now;
+		var queue = state.Queue.InsertRange(0, broken.Select(item => item.Item));
+		playlistToStore = new StoredPlaylist(state.Player.Current is { } current ? queue.Insert(0, current) : queue, state.Played);
 		storingPlaylist = StorePlaylistAsync(storingPlaylist);
 	}
 

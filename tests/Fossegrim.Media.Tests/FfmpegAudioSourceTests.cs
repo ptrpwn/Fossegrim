@@ -1,3 +1,4 @@
+using System.Globalization;
 using Fossegrim.Core.Media;
 using Fossegrim.Media.Processes;
 using Microsoft.Extensions.Time.Testing;
@@ -122,16 +123,19 @@ public sealed class FfmpegAudioSourceTests
 		Assert.True(arguments.IndexOf("-reconnect_on_http_error") < input);
 	}
 
-	[Fact]
-	public async Task StartPositionIsGivenBeforeTheInput()
+	[Theory]
+	[InlineData("0.01:02:03.450", "01:02:03.450")]
+	// There are recordings that are longer than a day.
+	[InlineData("1.01:02:03.450", "25:02:03.450")]
+	public async Task StartPositionIsGivenBeforeTheInput(string position, string expected)
 	{
 		runner.Started = _ => new FakeRunningProcess([1, 2, 3, 4]);
 
-		using var source = await factory.OpenAsync(Stream, new TimeSpan(0, 1, 2, 3, 450), TestContext.Current.CancellationToken);
+		using var source = await factory.OpenAsync(Stream, TimeSpan.Parse(position, CultureInfo.InvariantCulture), TestContext.Current.CancellationToken);
 
 		var arguments = runner.Request.Arguments;
 		var seek = arguments.ToList().IndexOf("-ss");
-		Assert.Equal("01:02:03.450", arguments[seek + 1]);
+		Assert.Equal(expected, arguments[seek + 1]);
 		Assert.True(seek < arguments.ToList().IndexOf("-i"));
 	}
 

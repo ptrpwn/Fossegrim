@@ -270,12 +270,13 @@ internal sealed partial class ChatCommands(BotService bots, TimeProvider time, I
 		int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
 
 	/// <summary>Seconds, <c>m:ss</c> or <c>h:mm:ss</c>; <c>null</c> for anything else.</summary>
+	/// <remarks>What is far beyond the end of any track is cut off, before it is more than a <see cref="TimeSpan"/> can hold.</remarks>
 	private static TimeSpan? Time(string text)
 	{
 		var parts = text.Split(':').Select(Number).ToList();
 		if (parts.Count > 3 || parts.Contains(null) || parts.Skip(1).Any(part => part >= 60))
 			return null;
-		return TimeSpan.FromSeconds(parts.Aggregate(0L, (seconds, part) => seconds * 60 + part!.Value));
+		return TimeSpan.FromSeconds(Math.Min(parts.Aggregate(0L, (seconds, part) => seconds * 60 + part!.Value), int.MaxValue));
 	}
 
 	/// <summary>The name of the command in lower case and the rest of the message.</summary>

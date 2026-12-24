@@ -73,7 +73,7 @@ public sealed class FfmpegAudioSourceFactory(IProcessRunner runner, MediaTools t
 	{
 		CheckAddress(stream);
 		string[] seek = start > TimeSpan.Zero
-			? ["-ss", start.ToString(@"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture)]
+			? ["-ss", string.Create(CultureInfo.InvariantCulture, $@"{(int)start.TotalHours:00}:{start:mm\:ss\.fff}")]
 			: [];
 		using var timeout = new CancellationTokenSource(StartTimeout, time);
 		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);

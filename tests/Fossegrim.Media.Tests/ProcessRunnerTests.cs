@@ -81,6 +81,38 @@ public sealed class ProcessRunnerTests
 		Assert.Equal("done\n", result.Output);
 	}
 
+	/// <summary>A yt-dlp that is one file unpacks 85 MB at every start. Killed ones filled the disk with that.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task TemporaryFilesAreDeletedEvenWhenTheProgramIsKilled(bool killed)
+	{
+		var told = Path.GetTempFileName();
+		try
+		{
+			// The file is there once both are written.
+			var running = runner.RunAsync(new ProcessRequest("sh", ["-c",
+				"mkdir \"$TMPDIR/unpacked\"; echo much > \"$TMPDIR/unpacked/library\"; ls \"$TMPDIR/unpacked\" > \"$1\"; printf %s \"$TMPDIR\" >> \"$1\"; exec sleep \"$2\"",
+				"sh", told, killed ? "60" : "0"]), Generous, TestContext.Current.CancellationToken);
+			if (killed)
+			{
+				while (!(await File.ReadAllTextAsync(told, TestContext.Current.CancellationToken)).Contains('/', StringComparison.Ordinal))
+					await Task.Delay(10, TestContext.Current.CancellationToken);
+				clock.Advance(Generous.Timeout);
+				await Assert.ThrowsAsync<MediaException>(() => running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+			}
+			else
+				await running;
+
+			Assert.True(await File.ReadAllLinesAsync(told, TestContext.Current.CancellationToken) is ["library", var folder]
+				&& folder.StartsWith(Path.GetTempPath(), StringComparison.Ordinal) && !Directory.Exists(folder));
+		}
+		finally
+		{
+			File.Delete(told);
+		}
+	}
+
 	[Fact]
 	public async Task ProgramThatIsMissingIsAnError()
 	{

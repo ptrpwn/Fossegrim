@@ -41,6 +41,9 @@
     <value>Skipped {0}: {1}</value>
     <comment>{0} title, {1} one of the Problem texts</comment>
   </data>
+  <data name="PlaybackStopped" xml:space="preserve">
+    <value>Nothing can be played right now, so I stopped. The playlist stays, !play tries again. Reason: {0}</value>
+  </data>
   <data name="Playing" xml:space="preserve">
     <value>Now playing: {0}: {1}</value>
     <comment>Answer of !np. {0} line, {1} link</comment>
@@ -308,6 +311,12 @@ When I say nothing, it worked.</value>
   </data>
   <data name="Problem.NotPlayable" xml:space="preserve">
     <value>This cannot be played any more.</value>
+  </data>
+  <data name="Problem.Blocked" xml:space="preserve">
+    <value>YouTube is turning this server away right now.</value>
+  </data>
+  <data name="Problem.Unreachable" xml:space="preserve">
+    <value>YouTube cannot be reached.</value>
   </data>
   <data name="Problem.ToolTooOld" xml:space="preserve">
     <value>yt-dlp is too old for YouTube.</value>

@@ -19,12 +19,13 @@
     <!--
         Published for one platform (dotnet publish -r <rid>), the server is a single file with the .NET runtime in it, so
         that install-service can copy it on its own. Native libraries are unpacked from it on start, into ~/.net.
+        It is not compressed: it would unpack itself into memory with each start and stay there, about 60 MB more. The
+        download is compressed anyway.
     -->
     <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
         <SelfContained>true</SelfContained>
         <PublishSingleFile>true</PublishSingleFile>
         <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-        <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     </PropertyGroup>
 
     <ItemGroup>

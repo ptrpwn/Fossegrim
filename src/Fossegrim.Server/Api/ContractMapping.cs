@@ -36,13 +36,14 @@ internal static class ContractMapping
 		_ => throw new ArgumentOutOfRangeException(nameof(status), status.State, null),
 	}, status.Version);
 
-	/// <summary>A notification about a track, which names it and says why in English and as a reason.</summary>
+	/// <summary>A notification that something could not be played, which says why in English and as a reason.</summary>
+	/// <param name="track">The track it is about; <c>null</c> for all of them.</param>
 	public static Contracts.Notification ToNotification(this Core.Media.MediaFailure failure, Contracts.NotificationKind kind,
-		Guid bot, string track, string text) => new(kind, text, bot)
+		Guid bot, string? track, string text) => new(kind, text, bot)
 	{
 		Track = track,
 		Reason = failure.Problem.ToContract(),
-		SourceSays = failure.Problem == Core.Media.MediaProblem.Unavailable ? failure.Detail : null,
+		SourceSays = failure.Problem is Core.Media.MediaProblem.Unavailable or Core.Media.MediaProblem.Blocked ? failure.Detail : null,
 	};
 
 	public static Contracts.PlaybackProblem ToContract(this Core.Media.MediaProblem problem) => problem switch
@@ -50,6 +51,8 @@ internal static class ContractMapping
 		Core.Media.MediaProblem.NothingFound => Contracts.PlaybackProblem.NothingFound,
 		Core.Media.MediaProblem.Unavailable => Contracts.PlaybackProblem.Unavailable,
 		Core.Media.MediaProblem.NotPlayable => Contracts.PlaybackProblem.NotPlayable,
+		Core.Media.MediaProblem.Blocked => Contracts.PlaybackProblem.Blocked,
+		Core.Media.MediaProblem.Unreachable => Contracts.PlaybackProblem.Unreachable,
 		Core.Media.MediaProblem.ToolTooOld => Contracts.PlaybackProblem.ToolTooOld,
 		Core.Media.MediaProblem.ToolFailed => Contracts.PlaybackProblem.ToolFailed,
 		Core.Media.MediaProblem.NoAudio => Contracts.PlaybackProblem.NoAudio,

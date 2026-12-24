@@ -26,22 +26,21 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 	private static readonly TimeSpan UseStep = TimeSpan.FromHours(12);
 
 	private static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(1);
-	private const int FailuresOfOneAddress = 5;
-	private const int FailuresOfAll = 50;
+	private const int FailuresOfOne = 5;
+	private const int FailuresOfStrangers = 50;
 
 	private readonly Lock gate = new();
 
 	// The failed attempts within the last window, oldest first. Guarded by the gate. The times are monotonic, so that
 	// setting the system clock does not change the pause.
-	private readonly Queue<(string Address, long At)> failures = new();
+	private readonly Queue<(string Who, bool IsStranger, long At)> failures = new();
 
 	public bool HasPassword(AccountRole role) => store.LoadAccount(role) is not null;
 
 	public string NameOf(AccountRole role) => store.LoadAccount(role)?.Name ?? (role == AccountRole.Admin ? FirstName : OperatorName);
 
 	/// <summary>One password is looked at after the other, which also keeps guessing from using up the processor.</summary>
-	/// <param name="address">Where the request comes from; only used to tell who guesses.</param>
-	public SignInResult SignIn(string name, string password, string address)
+	public SignInResult SignIn(string name, string password, Visitor visitor)
 	{
 		lock (gate)
 		{
@@ -49,26 +48,24 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 				return new SignInResult.NoPassword();
 			// The password of an unknown name is compared with that of the admin, see Check.
 			var account = store.LoadAccount(AccountRole.Operator) is { } other && !IsNameOf(admin, name) && IsNameOf(other, name) ? other : admin;
-			if (Check(account, name, password, address) is { } failed)
-				return failed;
-			var now = time.GetUtcNow();
-			var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-			store.RemoveUnusedSince(now - Lifetime);
-			store.Add(HashOf(token), account.Role, now);
-			return new SignInResult.SignedIn(token);
+			return Check(account, name, password, visitor) ?? NewLogin(account, visitor);
 		}
 	}
 
 	/// <summary>The account whose login the token stands for; <c>null</c> when there is none, or it has ended.</summary>
-	public AccountRole? SignedInAs(string token)
+	public AccountRole? SignedInAs(string token) => Find(HashOf(token))?.Role;
+
+	/// <summary>Like <see cref="SignedInAs"/>, for a request with this login, which makes it last longer.</summary>
+	/// <param name="isExtended">Whether its <see cref="Lifetime"/> starts anew, which the browser has to know as well.</param>
+	public AccountRole? Use(string token, out bool isExtended)
 	{
 		var hash = HashOf(token);
+		var login = Find(hash);
 		var now = time.GetUtcNow();
-		if (store.Find(hash) is not var (role, lastUse) || now - lastUse >= Lifetime)
-			return null;
-		if (now - lastUse >= UseStep)
+		isExtended = login is not null && now - login.LastUse >= UseStep;
+		if (isExtended)
 			store.SaveUse(hash, now);
-		return role;
+		return login?.Role;
 	}
 
 	public void SignOut(string token) => store.Remove(HashOf(token));
@@ -76,13 +73,13 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 	/// <summary>Changes the account of the admin for someone who knows its password. All its logins end; the answer is a new one.</summary>
 	/// <param name="name">The new name; <c>null</c> to keep the old one.</param>
 	/// <param name="password">The new password; <c>null</c> to keep the old one.</param>
-	public SignInResult ChangeAccount(string current, string? name, string? password, string address)
+	public SignInResult ChangeAccount(string current, string? name, string? password, Visitor visitor)
 	{
 		lock (gate)
 		{
 			if (store.LoadAccount(AccountRole.Admin) is not { } account)
 				return new SignInResult.NoPassword();
-			if (Check(account, account.Name, current, address) is { } failed)
+			if (Check(account, account.Name, current, visitor) is { } failed)
 				return failed;
 			name = name is null ? account.Name : name.Trim();
 			if (name.Length is 0 or > MaxNameLength || name.Any(char.IsControl))
@@ -91,8 +88,9 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 				return new SignInResult.NameTaken();
 			if (password is not null && !IsAllowed(password))
 				return new SignInResult.InvalidPassword();
-			store.Save(new Account(AccountRole.Admin, name, password is null ? account.PasswordHash : PasswordHash.Of(password)));
-			return SignIn(name, password ?? current, address);
+			var changed = new Account(AccountRole.Admin, name, password is null ? account.PasswordHash : PasswordHash.Of(password));
+			store.Save(changed);
+			return NewLogin(changed, visitor);
 		}
 	}
 
@@ -119,6 +117,15 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 		return password;
 	}
 
+	private SignInResult.SignedIn NewLogin(Account account, Visitor visitor)
+	{
+		var now = time.GetUtcNow();
+		var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+		store.RemoveUnusedSince(now - Lifetime);
+		store.Add(HashOf(token), account.Role, now);
+		return new SignInResult.SignedIn(token, KnownDevice(visitor, account) ?? NewDevice(account));
+	}
+
 	private static bool IsNameOf(Account account, string name) => IsSameName(name.Trim(), account.Name);
 
 	// As a phone may write it.
@@ -127,39 +134,75 @@ public sealed class LoginService(ILoginStore store, TimeProvider time)
 	private static bool IsAllowed(string password) => password.Length is >= MinPasswordLength and <= MaxPasswordLength;
 
 	/// <returns>Why this does not count; <c>null</c> when both are right.</returns>
-	private SignInResult? Check(Account account, string name, string password, string address)
+	private SignInResult? Check(Account account, string name, string password, Visitor visitor)
 	{
-		if (PauseLeft(address) is { } pause)
+		var device = KnownDevice(visitor, account);
+		var (who, isStranger) = (device ?? visitor.Network, device is null);
+		if (PauseLeft(who, isStranger) is { } pause)
 			return new SignInResult.Paused(pause);
 		// The password is looked at in any case: a quick answer would tell that the name is wrong.
 		var isPassword = password.Length <= MaxPasswordLength && PasswordHash.Matches(password, account.PasswordHash);
 		if (isPassword && IsNameOf(account, name))
 			return null;
-		failures.Enqueue((address, time.GetTimestamp()));
+		failures.Enqueue((who, isStranger, time.GetTimestamp()));
 		return new SignInResult.Wrong();
 	}
 
-	private TimeSpan? PauseLeft(string address)
+	/// <summary>
+	/// Whoever guesses has to wait, and when many do, all strangers together. A known browser only waits for its own
+	/// failures, so that nobody can lock it out.
+	/// </summary>
+	private TimeSpan? PauseLeft(string who, bool isStranger)
 	{
 		while (failures.TryPeek(out var oldest) && time.GetElapsedTime(oldest.At) >= FailureWindow)
 			failures.Dequeue();
-		var own = failures.Where(failure => failure.Address == address).ToList();
-		return own.Count >= FailuresOfOneAddress ? Left(own[^FailuresOfOneAddress].At)
-			: failures.Count >= FailuresOfAll ? Left(failures.Peek().At)
+		return Left(FailuresOfOne, failure => failure.Who == who)
+			?? (isStranger ? Left(FailuresOfStrangers, failure => failure.IsStranger) : null);
+
+		TimeSpan? Left(int allowed, Func<(string Who, bool IsStranger, long At), bool> counts) =>
+			failures.Where(counts).ToList() is var those && those.Count >= allowed
+				? FailureWindow - time.GetElapsedTime(those[^allowed].At)
+				: null;
+	}
+
+	/// <summary>
+	/// A mark for a browser that signed in, to know it again. It is no login. Made with what is stored of the password, so
+	/// that nobody can invent one, and that it counts for this account only and ends with the password.
+	/// </summary>
+	private static string NewDevice(Account account)
+	{
+		var id = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
+		return $"{id}.{SignatureOf(id, account)}";
+	}
+
+	/// <returns>What the browser showed; <c>null</c> when it never signed in to this account, or before the password changed.</returns>
+	private static string? KnownDevice(Visitor visitor, Account account) =>
+		visitor.Device is { } device && device.Split('.') is [var id, var signature]
+		&& CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(signature), Encoding.UTF8.GetBytes(SignatureOf(id, account)))
+			? device
 			: null;
 
-		TimeSpan Left(long since) => FailureWindow - time.GetElapsedTime(since);
-	}
+	private static string SignatureOf(string id, Account account) => Base64Url.EncodeToString(
+		HMACSHA256.HashData(Encoding.UTF8.GetBytes(account.PasswordHash), Encoding.UTF8.GetBytes($"device {id}")));
+
+	private Login? Find(string tokenHash) =>
+		store.Find(tokenHash) is { } login && time.GetUtcNow() - login.LastUse < Lifetime ? login : null;
 
 	private static string HashOf(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }
+
+/// <summary>Who wants to sign in; only used to tell who guesses.</summary>
+/// <param name="Network">Where the request comes from.</param>
+/// <param name="Device">What the browser got when it signed in before, or what it claims to be that; <c>null</c> for none.</param>
+public sealed record Visitor(string Network, string? Device);
 
 public abstract record SignInResult
 {
 	private SignInResult() { }
 
 	/// <param name="Token">Stands for the login. Only this once is it known in clear text.</param>
-	public sealed record SignedIn(string Token) : SignInResult;
+	/// <param name="Device">For the next <see cref="Visitor"/> from this browser, also after signing out.</param>
+	public sealed record SignedIn(string Token, string Device) : SignInResult;
 
 	/// <summary>The name or the password is wrong; which of them is not told.</summary>
 	public sealed record Wrong : SignInResult;

@@ -22,7 +22,7 @@ public sealed record LoggingSettings([property: JsonRequired] ServerLogLevel Lev
 public sealed record PlaylistSettings([property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] int Limit);
 
 /// <param name="Enabled">
-/// Whether the bots say "Now playing: title, requested by name" in their channel; on at first. Takes effect with the next
+/// Whether the bots say "Now playing: title, requested by name" in their channel; off at first. Takes effect with the next
 /// track. The description of a bot shows the title either way.
 /// </param>
 public sealed record NowPlayingMessageSettings([property: JsonRequired] bool Enabled);

@@ -12,6 +12,9 @@ internal static class NotificationTexts
 	/// <param name="reason">Why, in English.</param>
 	public static string TrackSkipped(string name, string reason) => Text(nameof(TrackSkipped), name, reason);
 
+	/// <param name="reason">Why the last track could not be played, in English.</param>
+	public static string PlaybackStopped(string reason) => Text(nameof(PlaybackStopped), reason);
+
 	/// <param name="link">The link or search term.</param>
 	/// <param name="reason">Why, in English.</param>
 	public static string NotFound(string link, string reason) => Text(nameof(NotFound), link, reason);

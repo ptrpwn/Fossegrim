@@ -37,6 +37,8 @@ internal sealed class HostOperatingSystem(TimeProvider time) : IOperatingSystem
 		return new CommandResult(result.ExitCode, (result.Output + result.Error).Trim());
 	}
 
+	public string? ReadFile(string path) => File.Exists(path) ? File.ReadAllText(path) : null;
+
 	public void WriteFile(string path, string content)
 	{
 		Directory.CreateDirectory(Path.GetDirectoryName(path)!);

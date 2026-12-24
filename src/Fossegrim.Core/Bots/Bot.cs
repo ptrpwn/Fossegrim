@@ -100,7 +100,7 @@ internal sealed partial class Bot
 		}
 		state = new BotState(id, 1, configuration.Settings.Nickname, new BotConnection(ConnectionState.Stopped), player, waiting,
 			playlist.Played.ToImmutableList());
-		storedPlaylist = (state.Player.Current, state.Queue, state.Played);
+		storedPlaylist = (state.Player.Current, broken, state.Queue, state.Played);
 		this.history = [.. history];
 		voice.ConnectionChanged += OnConnectionChanged;
 		voice.MessageReceived += message => chatReceived(id, message);

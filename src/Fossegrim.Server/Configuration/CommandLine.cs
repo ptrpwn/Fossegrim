@@ -18,6 +18,9 @@ internal enum ServerCommand
 /// </summary>
 internal sealed record CommandLine(ServerCommand Command, string[] ConfigurationArguments)
 {
+	/// <summary>Whether anything but the command was given.</summary>
+	public bool HasOptions { get; private init; }
+
 	/// <summary>Whose password set-password sets.</summary>
 	public AccountRole Account { get; private init; } = AccountRole.Admin;
 
@@ -25,7 +28,7 @@ internal sealed record CommandLine(ServerCommand Command, string[] Configuration
 		Usage:
 		  fossegrim-server [options]                  Start the server
 		  fossegrim-server install-service [options]  Install the server as a systemd service, or update it, and start
-		                                              it. Needs root
+		                                              it. An update without options keeps those from before. Needs root
 		  fossegrim-server set-password [options]     Set the password of the web interface: that of the admin, or with
 		                                              --operator that of the operator
 
@@ -100,11 +103,12 @@ internal sealed record CommandLine(ServerCommand Command, string[] Configuration
 			}
 		}
 
+		var hasOptions = configuration.Count > 0;
 		var forService = command == ServerCommand.InstallService || (command == ServerCommand.SetPassword && isRoot);
 		if (forService && !configuration.Any(setting => setting.StartsWith($"--{ServerOptions.DataDirectoryKey}=", StringComparison.Ordinal)))
 			configuration.Add($"--{ServerOptions.DataDirectoryKey}={ServerOptions.ServiceDataDirectory}");
 
-		result = new CommandLine(command, [.. configuration]) { Account = account };
+		result = new CommandLine(command, [.. configuration]) { HasOptions = hasOptions, Account = account };
 		error = null;
 		return true;
 	}

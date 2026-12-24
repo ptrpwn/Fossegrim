@@ -31,10 +31,13 @@ internal sealed class FakeProcessRunner : IProcessRunner
 	/// <summary>
 	/// From now on runs are answered by the programs that are installed; every other program cannot be started.
 	/// </summary>
+	/// <param name="fileName">The program, or a folder for every program in it.</param>
 	public void Install(string fileName, Func<ProcessRequest, ProcessResult> program)
 	{
 		ImmutableInterlocked.Update(ref programs, all => all.SetItem(fileName, program));
-		Answer = request => programs.TryGetValue(request.FileName, out var installed)
+		Answer = request => (programs.GetValueOrDefault(request.FileName)
+			?? programs.FirstOrDefault(installed => request.FileName.StartsWith(installed.Key + Path.DirectorySeparatorChar, StringComparison.Ordinal)).Value)
+			is { } installed
 			? Task.FromResult(installed(request))
 			: throw new MediaException(MediaProblem.ToolFailed, $"{Path.GetFileName(request.FileName)} could not be started: No such file or directory");
 	}

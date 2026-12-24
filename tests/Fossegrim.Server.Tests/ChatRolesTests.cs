@@ -92,6 +92,9 @@ public sealed class ChatRolesTests : BotTest
 	[InlineData("""{"mode":"selected","djGroups":[""],"channelOnly":true,"listenersMayPlay":true}""")]
 	[InlineData("""{"mode":"selected","djUsers":["a\u0007"],"channelOnly":true,"listenersMayPlay":true}""")]
 	[InlineData("""{"mode":"selected","djUsers":["a b"],"channelOnly":true,"listenersMayPlay":true}""")]
+	[InlineData("""{"mode":"selected","djGroups":[null],"channelOnly":true,"listenersMayPlay":true}""")]
+	[InlineData("""{"mode":null,"channelOnly":true,"listenersMayPlay":true}""")]
+	[InlineData("null")]
 	public async Task InvalidRolesAreRefused(string body)
 	{
 		var (_, bot) = await StartWithBot();

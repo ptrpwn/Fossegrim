@@ -11,7 +11,6 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using TSLib.Audio;
@@ -207,7 +206,8 @@ public sealed partial class TsFullClient : TsBaseFunctions, IAudioActiveProducer
 			break;
 
 		default:
-			Trace.Fail($"Invalid transition change from {status} to {setStatus}");
+			// For example when the server welcomes the client a second time.
+			Log.LogWarning("Ignoring the change from {0} to {1}, which makes no sense", status, setStatus);
 			break;
 		}
 	}

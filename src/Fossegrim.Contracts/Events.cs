@@ -72,10 +72,16 @@ public sealed record Notification(NotificationKind Kind, string Text, Guid? BotI
 	/// </summary>
 	public string? Track { get; init; }
 
-	/// <summary>Why the track was skipped or removed; <c>null</c> for other kinds.</summary>
+	/// <summary>
+	/// Why the track was skipped or removed; of <see cref="NotificationKind.PlaybackStopped"/>, why the last one could not be
+	/// played. <c>null</c> for other kinds.
+	/// </summary>
 	public PlaybackProblem? Reason { get; init; }
 
-	/// <summary>What the source said, in its own words, usually English; only of <see cref="PlaybackProblem.Unavailable"/>.</summary>
+	/// <summary>
+	/// What the source said, in its own words, usually English; only of <see cref="PlaybackProblem.Unavailable"/> and
+	/// <see cref="PlaybackProblem.Blocked"/>.
+	/// </summary>
 	public string? SourceSays { get; init; }
 }
 
@@ -94,6 +100,14 @@ public enum PlaybackProblem
 	/// <summary>The link or the source of a track can no longer be played.</summary>
 	[JsonStringEnumMemberName("notPlayable")]
 	NotPlayable,
+
+	/// <summary>The source turns the whole server away for now, and said how, in <see cref="Notification.SourceSays"/>.</summary>
+	[JsonStringEnumMemberName("blocked")]
+	Blocked,
+
+	/// <summary>The source did not answer.</summary>
+	[JsonStringEnumMemberName("unreachable")]
+	Unreachable,
 
 	/// <summary>yt-dlp on the server is too old for YouTube.</summary>
 	[JsonStringEnumMemberName("toolTooOld")]
@@ -126,6 +140,12 @@ public enum NotificationKind
 	/// <summary>A track of the bot could not be played and was skipped.</summary>
 	[JsonStringEnumMemberName("trackSkipped")]
 	TrackSkipped,
+
+	/// <summary>
+	/// The bot stopped, because one track after the other could not be played. They are all in the queue again.
+	/// </summary>
+	[JsonStringEnumMemberName("playbackStopped")]
+	PlaybackStopped,
 
 	/// <summary>
 	/// Nothing could be played for a link or search term, so it was removed from the queue.

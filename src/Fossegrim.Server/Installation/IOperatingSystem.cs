@@ -25,6 +25,9 @@ internal interface IOperatingSystem
 	/// <exception cref="CommandException">The command does not exist, ran too long or printed too much.</exception>
 	CommandResult Run(string program, params string[] arguments);
 
+	/// <returns><c>null</c> when there is no such file.</returns>
+	string? ReadFile(string path);
+
 	/// <summary>Writes a file that everybody may read and only root may change.</summary>
 	void WriteFile(string path, string content);
 

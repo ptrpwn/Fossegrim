@@ -300,6 +300,17 @@ public sealed class TsCrypt
 		}
 	}
 
+	/// <summary>
+	/// Whether the first answer of a server (Init1, step 1) repeats the random number of our greeting (step 0), backwards.
+	/// Not every network lets it through as it was, so an answer without it is not wrong for that alone.
+	/// </summary>
+	internal static bool RepeatsGreeting(ReadOnlySpan<byte> greeting, ReadOnlySpan<byte> answer)
+	{
+		const int length = 21;
+		return greeting.Length == length && greeting[4] == 0 && answer.Length == length && answer[0] == 1
+			&& BinaryPrimitives.ReadUInt32BigEndian(greeting[9..]) == BinaryPrimitives.ReadUInt32LittleEndian(answer[17..]);
+	}
+
 	/// <summary>This method calculates x ^ (2^level) % n = y which is the solution to the server RSA puzzle.</summary>
 	/// <param name="data">The data array, containing x=[0,63] and n=[64,127], each unsigned, as a BigInteger bytearray.</param>
 	/// <param name="offset">The offset of x and n in the data array.</param>
@@ -399,7 +410,13 @@ public sealed class TsCrypt
 			return FakeDecrypt(ref packet, Ts3InitMac);
 
 		if (packet.UnencryptedFlag)
+		{
+			// Commands always have to be encrypted. The signature of a packet that is not says nothing about who wrote it,
+			// since it can be read in every ping.
+			if (packet.PacketType is PacketType.Command or PacketType.CommandLow)
+				return false;
 			return FakeDecrypt(ref packet, fakeSignature);
+		}
 
 		var decryptResult = DecryptData(ref packet, !CryptoInitComplete);
 		if (decryptResult)

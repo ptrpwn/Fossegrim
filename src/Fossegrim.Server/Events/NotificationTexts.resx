@@ -8,6 +8,9 @@
     <value>Track skipped: {0}. {1}</value>
     <comment>{0} title, or the link while it is not known; {1} why, in English</comment>
   </data>
+  <data name="PlaybackStopped" xml:space="preserve">
+    <value>The bot stopped, because nothing can be played right now. The playlist stays. {0}</value>
+  </data>
   <data name="NotFound" xml:space="preserve">
     <value>Cannot play {0}: {1}</value>
     <comment>{0} link or search term; {1} why, in English</comment>

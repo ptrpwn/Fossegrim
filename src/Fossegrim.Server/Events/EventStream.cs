@@ -41,6 +41,9 @@ internal sealed class EventStream(TimeProvider time, IHostApplicationLifetime li
 			var name = item.Track?.Title ?? item.Link;
 			Notify(failure.ToNotification(NotificationKind.TrackSkipped, bot, name, NotificationTexts.TrackSkipped(name, failure.Detail)));
 			break;
+		case BotEvent.PlaybackStopped(var bot, _, var failure):
+			Notify(failure.ToNotification(NotificationKind.PlaybackStopped, bot, null, NotificationTexts.PlaybackStopped(failure.Detail)));
+			break;
 		case BotEvent.NotResolved(var bot, _, var item, var failure):
 			Notify(failure.ToNotification(NotificationKind.NotFound, bot, item.Link, NotificationTexts.NotFound(item.Link, failure.Detail)));
 			break;

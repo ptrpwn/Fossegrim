@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.RegularExpressions;
 using Fossegrim.Core.Media;
 using Fossegrim.Core.Settings;
@@ -20,6 +21,8 @@ public sealed partial class ToolManager : IMediaToolSwitch, IAsyncDisposable
 
 	/// <summary>The oldest Deno that yt-dlp takes.</summary>
 	public static readonly Version MinimumDeno = new(2, 3, 0);
+
+	private static readonly string[] YtDlpVersionArguments = ["--ignore-config", "--version"];
 
 	private static readonly ProcessLimits VersionLimits = new(TimeSpan.FromSeconds(30), 64 * 1024, 16 * 1024);
 
@@ -96,12 +99,13 @@ public sealed partial class ToolManager : IMediaToolSwitch, IAsyncDisposable
 			var ffmpeg = await FindAsync(null, "ffmpeg", ["-version"], FfmpegVersion(), cancellationToken);
 			var deno = Usable(await FindAsync(current.DenoPath, "deno", ["--version"], DenoVersion(), cancellationToken));
 			var ytDlp = current.YtDlp == YtDlpSource.System
-				? await FindAsync(current.YtDlpPath, "yt-dlp", ["--ignore-config", "--version"], YtDlpVersion(), cancellationToken)
+				? await FindAsync(current.YtDlpPath, "yt-dlp", YtDlpVersionArguments, YtDlpVersion(), cancellationToken)
 				: await ManagedAsync(current.YtDlpUpdates, Use, cancellationToken);
 			Use(ytDlp);
 			Report(ytDlp.Status, ffmpeg.Status, deno.Status);
 
-			void Use(Found found) => tools.Use(found.Path ?? managed.File ?? "yt-dlp", ffmpeg.Path ?? "ffmpeg",
+			// Without any, the calls fail and say so. They never run another one than what the settings say.
+			void Use(Found found) => tools.Use(found.Path ?? managed.SingleFile, ffmpeg.Path ?? "ffmpeg",
 				deno.Status.State == ToolState.Found ? deno.Path : null);
 		}
 		finally
@@ -222,62 +226,84 @@ public sealed partial class ToolManager : IMediaToolSwitch, IAsyncDisposable
 		LogIfChanged("Deno", before.Deno, after.Deno);
 	}
 
-	/// <param name="use">Takes the copy that is there, so that nothing waits for GitHub and a download.</param>
+	/// <param name="use">Takes the version that is here, so that nothing waits for GitHub and a download.</param>
 	private async Task<Found> ManagedAsync(bool updates, Action<Found> use, CancellationToken cancellationToken)
 	{
-		if (managed is not { File: { } file, Asset: { } asset })
+		if (managed.Official is not { } official)
 		{
 			LogNoOfficialProgram();
 			return new Found(null, ToolStatus.Missing);
 		}
-		var installed = File.Exists(file)
-			? await ProbeAsync(file, ["--ignore-config", "--version"], YtDlpVersion(), cancellationToken)
-			: new Found(null, ToolStatus.Missing);
+		var installed = new Found(null, ToolStatus.Missing);
+		if (managed.Latest is { } latest)
+			installed = await ProbeAsync(latest, YtDlpVersionArguments, YtDlpVersion(), cancellationToken);
+		// Whatever ran with a version before it has ended since the last check.
+		if (installed.Path is not null)
+			managed.RemoveAllBut(installed.Path);
 		if (!updates)
 			return installed;
 		if (installed.Path is not null)
 			use(installed);
 		try
 		{
-			if (await UpdateAsync(file, asset, installed.Status.Version, cancellationToken))
-				return await ProbeAsync(file, ["--ignore-config", "--version"], YtDlpVersion(), cancellationToken);
+			return await UpdateAsync(official, installed, cancellationToken) ?? installed;
 		}
-		catch (ToolDownloadException e)
+		catch (Exception e) when (e is ToolDownloadException or IOException or UnauthorizedAccessException or InvalidDataException)
 		{
 			LogUpdateFailed(e.Message);
+			return installed;
 		}
-		catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-		{
-			LogUpdateFailed(e.Message);
-		}
-		return installed;
 	}
 
-	/// <summary>Replaces the copy with the latest release, unless it is that already.</summary>
-	/// <returns>Whether it was replaced.</returns>
-	private async Task<bool> UpdateAsync(string file, string asset, string? installed, CancellationToken cancellationToken)
+	/// <summary>Gets the latest release, unless it is here already.</summary>
+	/// <returns><c>null</c> when what is installed stays.</returns>
+	private async Task<Found?> UpdateAsync(YtDlpArchive official, Found installed, CancellationToken cancellationToken)
 	{
 		var release = await releases.LatestAsync(cancellationToken);
-		if (release.Version == installed)
-			return false;
-		var expected = await releases.ChecksumAsync(release, asset, cancellationToken);
-		Directory.CreateDirectory(managed.Directory);
-		var download = file + ".download";
-		var actual = await releases.DownloadAsync(release, asset, download, cancellationToken);
-		if (actual != expected)
+		var program = managed.ProgramOf(release.Version);
+		if (installed.Path == program)
+			return null;
+		var expected = await releases.ChecksumAsync(release, official.Asset, cancellationToken);
+		Directory.CreateDirectory(managed.Folder);
+		var download = Path.Combine(managed.Folder, official.Asset + ".download");
+		var folder = managed.FolderOf(release.Version);
+		try
+		{
+			var actual = await releases.DownloadAsync(release, official.Asset, download, cancellationToken);
+			if (actual != expected)
+			{
+				LogChecksumMismatch(release.Version, official.Asset);
+				return null;
+			}
+			Remove(managed.Unpacking);
+			await ZipFile.ExtractToDirectoryAsync(download, managed.Unpacking, cancellationToken);
+			// Only a version that is complete ever has its name.
+			Remove(folder);
+			Directory.Move(managed.Unpacking, folder);
+		}
+		finally
 		{
 			File.Delete(download);
-			LogChecksumMismatch(release.Version, asset);
-			return false;
 		}
-		// The old copy goes at once; a yt-dlp that runs keeps its file on Unix. On Windows a running one makes this fail,
-		// and the next check tries again.
-		File.Move(download, file, overwrite: true);
-		if (installed is null)
+		var found = await ProbeAsync(program, YtDlpVersionArguments, YtDlpVersion(), cancellationToken);
+		if (found.Path is null)
+		{
+			// Such as one that needs a newer system than this. The one before it goes on.
+			Remove(folder);
+			LogDoesNotRun(release.Version);
+			return null;
+		}
+		if (installed.Status.Version is not { } before)
 			LogDownloaded(release.Version);
 		else
-			LogUpdated(release.Version, installed);
-		return true;
+			LogUpdated(release.Version, before);
+		return found;
+	}
+
+	private static void Remove(string folder)
+	{
+		if (Directory.Exists(folder))
+			Directory.Delete(folder, recursive: true);
 	}
 
 	/// <summary>
@@ -374,6 +400,9 @@ public sealed partial class ToolManager : IMediaToolSwitch, IAsyncDisposable
 
 	[LoggerMessage(LogLevel.Information, "yt-dlp {Version} was downloaded, in place of {Before}")]
 	private partial void LogUpdated(string version, string before);
+
+	[LoggerMessage(LogLevel.Warning, "yt-dlp {Version} was downloaded, but does not run on this system")]
+	private partial void LogDoesNotRun(string version);
 
 	[LoggerMessage(LogLevel.Warning, "yt-dlp could not be updated: {Reason}")]
 	private partial void LogUpdateFailed(string reason);

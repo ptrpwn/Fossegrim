@@ -28,15 +28,20 @@ public sealed class ToolManagerTests : IAsyncDisposable
 
 	public ToolManagerTests()
 	{
-		// The copy answers with its version once it is in place, as the real program would.
-		runner.Install(ManagedFile, request => File.Exists(request.FileName)
-			? new ProcessResult(0, Encoding.UTF8.GetString(File.ReadAllBytes(request.FileName)).Split("echo ")[1], "")
-			: throw new Core.Media.MediaException(Core.Media.MediaProblem.ToolFailed, "yt-dlp could not be started"));
+		// A copy answers with its version once it is in place, as the real program would.
+		runner.Install(directory, request => File.Exists(request.FileName)
+			&& Encoding.UTF8.GetString(File.ReadAllBytes(request.FileName)).Split("echo ") is [_, var version]
+				? new ProcessResult(0, version, "")
+				: throw new Core.Media.MediaException(Core.Media.MediaProblem.ToolFailed, "yt-dlp could not be started"));
 		manager = new ToolManager(runner, new GitHubReleases(gitHub, clock), searchPath,
-			new ManagedYtDlp(directory, "yt-dlp_linux"), tools, clock, log);
+			new ManagedYtDlp(directory, new YtDlpArchive(FakeGitHub.Archive, FakeGitHub.Program)), tools, clock, log);
 	}
 
-	private string ManagedFile => Path.Combine(directory, "yt-dlp");
+	/// <summary>The copy of the version that GitHub has.</summary>
+	private string ManagedFile => ManagedFileOf(Version);
+
+	/// <summary>What servers before 1.4.1 kept.</summary>
+	private string SingleFile => Path.Combine(directory, "yt-dlp");
 
 	[Fact]
 	public void NothingIsKnownBeforeTheFirstCheck()
@@ -74,23 +79,24 @@ public sealed class ToolManagerTests : IAsyncDisposable
 	}
 
 	[Fact]
-	public async Task OfficialReleaseIsDownloadedIntoTheToolDirectory()
+	public async Task OfficialReleaseIsDownloadedAndUnpackedIntoTheToolDirectory()
 	{
 		gitHub.Release(Version, Program);
 
 		await Check();
 
 		Assert.Equal(Program, await File.ReadAllBytesAsync(ManagedFile, TestContext.Current.CancellationToken));
+		Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(ManagedFile)!, "_internal", "base_library.zip")));
 		if (!OperatingSystem.IsWindows())
-			Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(ManagedFile));
+			Assert.True(File.GetUnixFileMode(ManagedFile).HasFlag(UnixFileMode.UserExecute));
 		Assert.Equal(new ToolStatus(ToolState.Found, Version), manager.Status.YtDlp);
 		Assert.Equal(ManagedFile, tools.YtDlp);
 		Assert.Equal(
 			[FakeGitHub.LatestRelease,
 				$"https://github.com/yt-dlp/yt-dlp/releases/download/{Version}/SHA2-256SUMS",
-				$"https://github.com/yt-dlp/yt-dlp/releases/download/{Version}/yt-dlp_linux"],
+				$"https://github.com/yt-dlp/yt-dlp/releases/download/{Version}/yt-dlp_linux.zip"],
 			gitHub.RequestedAddresses);
-		Assert.Equal([ManagedFile], Directory.GetFiles(directory));
+		Assert.Equal([$"yt-dlp-{Version}"], Copies());
 		// There was none before it.
 		Assert.Contains($"yt-dlp {Version} was downloaded", log.Messages);
 	}
@@ -98,24 +104,24 @@ public sealed class ToolManagerTests : IAsyncDisposable
 	[Fact]
 	public async Task DownloadWithAnotherChecksumIsRejected()
 	{
-		// The recorded checksum belongs to the real program, not to the few bytes served here.
+		// The recorded checksum belongs to the real archive, not to the few bytes served here.
 		gitHub.Release(Version, Program, FakeGitHub.RecordedChecksums);
 
 		await Check();
 
-		Assert.Empty(Directory.GetFiles(directory));
+		Assert.Empty(Copies());
 		Assert.Equal(new ToolStatus(ToolState.Missing, null), manager.Status.YtDlp);
 	}
 
 	[Fact]
-	public async Task ReleaseWithoutAChecksumForTheProgramIsRejected()
+	public async Task ReleaseWithoutAChecksumForTheArchiveIsRejected()
 	{
-		gitHub.Release(Version, Program, FakeGitHub.RecordedChecksums.Replace("  yt-dlp_linux\n", "  yt-dlp_linux_old\n"));
+		gitHub.Release(Version, Program, FakeGitHub.RecordedChecksums.Replace("  yt-dlp_linux.zip\n", "  yt-dlp_linux_old.zip\n"));
 
 		await Check();
 
-		Assert.Empty(Directory.GetFiles(directory));
-		Assert.DoesNotContain($"https://github.com/yt-dlp/yt-dlp/releases/download/{Version}/yt-dlp_linux", gitHub.RequestedAddresses);
+		Assert.Empty(Copies());
+		Assert.DoesNotContain($"https://github.com/yt-dlp/yt-dlp/releases/download/{Version}/yt-dlp_linux.zip", gitHub.RequestedAddresses);
 	}
 
 	[Theory]
@@ -160,6 +166,7 @@ public sealed class ToolManagerTests : IAsyncDisposable
 		Assert.Equal(new ToolStatus(ToolState.Found, Version), manager.Status.YtDlp);
 	}
 
+	/// <summary>A lookup may still run with the older one. So that is removed with the next check, a day later.</summary>
 	[Fact]
 	public async Task OlderCopyIsReplaced()
 	{
@@ -168,9 +175,14 @@ public sealed class ToolManagerTests : IAsyncDisposable
 
 		await Check();
 
-		Assert.Equal(Program, await File.ReadAllBytesAsync(ManagedFile, TestContext.Current.CancellationToken));
+		Assert.Equal(ManagedFile, tools.YtDlp);
 		Assert.Equal(new ToolStatus(ToolState.Found, Version), manager.Status.YtDlp);
 		Assert.Contains($"yt-dlp {Version} was downloaded, in place of 2026.10.26", log.Messages);
+		Assert.Equal(["yt-dlp-2026.10.26", $"yt-dlp-{Version}"], Copies());
+
+		await Check();
+
+		Assert.Equal([$"yt-dlp-{Version}"], Copies());
 	}
 
 	[Fact]
@@ -180,9 +192,74 @@ public sealed class ToolManagerTests : IAsyncDisposable
 
 		await Check();
 
-		Assert.Equal(ProgramOf("2026.10.26"), await File.ReadAllBytesAsync(ManagedFile, TestContext.Current.CancellationToken));
+		Assert.Equal(["yt-dlp-2026.10.26"], Copies());
 		Assert.Equal(new ToolStatus(ToolState.Found, "2026.10.26"), manager.Status.YtDlp);
+		Assert.Equal(ManagedFileOf("2026.10.26"), tools.YtDlp);
+	}
+
+	/// <summary>Servers before 1.4.1 kept the program as one file, which starts more slowly.</summary>
+	[Theory]
+	[InlineData(Version)]
+	[InlineData("2026.10.26")]
+	public async Task SingleFileOfAnEarlierServerIsUsedUntilItIsReplaced(string version)
+	{
+		await File.WriteAllBytesAsync(SingleFile, ProgramOf(version), TestContext.Current.CancellationToken);
+		await Check();
+		Assert.Equal(new ToolStatus(ToolState.Found, version), manager.Status.YtDlp);
+		Assert.Equal(SingleFile, tools.YtDlp);
+
+		gitHub.Release(Version, Program);
+		await Check();
+
+		Assert.Equal(new ToolStatus(ToolState.Found, Version), manager.Status.YtDlp);
 		Assert.Equal(ManagedFile, tools.YtDlp);
+		Assert.Equal(["yt-dlp", $"yt-dlp-{Version}"], Copies());
+		await Check();
+		Assert.Equal([$"yt-dlp-{Version}"], Copies());
+	}
+
+	/// <summary>Such as one that needs a newer system.</summary>
+	[Fact]
+	public async Task VersionThatDoesNotRunHereIsNotUsed()
+	{
+		await WriteManagedCopy("2026.10.26");
+		gitHub.Release(Version, "nothing that runs"u8.ToArray());
+
+		await Check();
+
+		Assert.Equal(ManagedFileOf("2026.10.26"), tools.YtDlp);
+		Assert.Equal(new ToolStatus(ToolState.Found, "2026.10.26"), manager.Status.YtDlp);
+		Assert.Equal(["yt-dlp-2026.10.26"], Copies());
+		Assert.Contains($"yt-dlp {Version} was downloaded, but does not run on this system", log.Messages);
+	}
+
+	/// <summary>The server may be stopped at any moment of a download. What is unpacked by half may still seem to run.</summary>
+	[Fact]
+	public async Task WhatAnInterruptedDownloadLeftIsRemoved()
+	{
+		await WriteManagedCopy("2026.10.26");
+		await File.WriteAllTextAsync(Path.Combine(directory, "yt-dlp_linux.zip.download"), "half", TestContext.Current.CancellationToken);
+		Directory.CreateDirectory(Path.Combine(directory, "yt-dlp.unpacking"));
+		await File.WriteAllBytesAsync(Path.Combine(directory, "yt-dlp.unpacking", "yt-dlp_linux"), Program, TestContext.Current.CancellationToken);
+
+		await Check();
+
+		Assert.Equal(["yt-dlp-2026.10.26"], Copies());
+		Assert.Equal(ManagedFileOf("2026.10.26"), tools.YtDlp);
+	}
+
+	/// <summary>After a power cut, files may be there without their content.</summary>
+	[Fact]
+	public async Task CopyThatDoesNotRunAnyMoreIsDownloadedAgain()
+	{
+		await WriteManagedCopy(Version);
+		await File.WriteAllBytesAsync(ManagedFile, [], TestContext.Current.CancellationToken);
+		gitHub.Release(Version, Program);
+
+		await Check();
+
+		Assert.Equal(new ToolStatus(ToolState.Found, Version), manager.Status.YtDlp);
+		Assert.Equal(Program, await File.ReadAllBytesAsync(ManagedFile, TestContext.Current.CancellationToken));
 	}
 
 	[Fact]
@@ -210,7 +287,7 @@ public sealed class ToolManagerTests : IAsyncDisposable
 		clock.Advance(TimeSpan.FromHours(1));
 		await Until(() => manager.Status.YtDlp.Version == "2026.12.01");
 
-		Assert.Equal(next, await File.ReadAllBytesAsync(ManagedFile, TestContext.Current.CancellationToken));
+		Assert.Equal(next, await File.ReadAllBytesAsync(ManagedFileOf("2026.12.01"), TestContext.Current.CancellationToken));
 		Assert.Equal(2, gitHub.RequestedAddresses.Count(address => address == FakeGitHub.LatestRelease));
 	}
 
@@ -425,22 +502,25 @@ public sealed class ToolManagerTests : IAsyncDisposable
 	}
 
 	[Theory]
-	[InlineData("linux", Architecture.X64, false, "yt-dlp_linux")]
-	[InlineData("linux", Architecture.Arm64, false, "yt-dlp_linux_aarch64")]
-	[InlineData("linux", Architecture.X64, true, "yt-dlp_musllinux")]
-	[InlineData("linux", Architecture.Arm64, true, "yt-dlp_musllinux_aarch64")]
-	[InlineData("windows", Architecture.X64, false, "yt-dlp.exe")]
-	[InlineData("windows", Architecture.Arm64, false, "yt-dlp_arm64.exe")]
-	[InlineData("osx", Architecture.X64, false, "yt-dlp_macos")]
-	[InlineData("osx", Architecture.Arm64, false, "yt-dlp_macos")]
-	[InlineData("linux", Architecture.Arm, false, null)]
-	[InlineData("freebsd", Architecture.X64, false, null)]
-	public void EachPlatformGetsItsOfficialProgram(string system, Architecture architecture, bool musl, string? asset) =>
-		Assert.Equal(asset, ManagedYtDlp.AssetFor(OSPlatform.Create(system.ToUpperInvariant()), architecture, musl));
+	[InlineData("linux", Architecture.X64, false, "yt-dlp_linux.zip", "yt-dlp_linux")]
+	[InlineData("linux", Architecture.Arm64, false, "yt-dlp_linux_aarch64.zip", "yt-dlp_linux_aarch64")]
+	[InlineData("linux", Architecture.X64, true, "yt-dlp_musllinux.zip", "yt-dlp_musllinux")]
+	[InlineData("linux", Architecture.Arm64, true, "yt-dlp_musllinux_aarch64.zip", "yt-dlp_musllinux_aarch64")]
+	[InlineData("windows", Architecture.X64, false, "yt-dlp_win.zip", "yt-dlp.exe")]
+	[InlineData("windows", Architecture.Arm64, false, "yt-dlp_win_arm64.zip", "yt-dlp_arm64.exe")]
+	[InlineData("osx", Architecture.X64, false, "yt-dlp_macos.zip", "yt-dlp_macos")]
+	[InlineData("osx", Architecture.Arm64, false, "yt-dlp_macos.zip", "yt-dlp_macos")]
+	public void EachPlatformGetsItsOfficialProgram(string system, Architecture architecture, bool musl, string asset, string program)
+	{
+		Assert.Equal(new YtDlpArchive(asset, program), ManagedYtDlp.OfficialFor(OSPlatform.Create(system.ToUpperInvariant()), architecture, musl));
+		Assert.Contains($"  {asset}\n", FakeGitHub.RecordedChecksums, StringComparison.Ordinal);
+	}
 
-	[Fact]
-	public void ProgramForWindowsKeepsItsEnding() =>
-		Assert.Equal(Path.Combine(directory, "yt-dlp.exe"), new ManagedYtDlp(directory, "yt-dlp.exe").File);
+	[Theory]
+	[InlineData("linux", Architecture.Arm)]
+	[InlineData("freebsd", Architecture.X64)]
+	public void OtherPlatformsHaveNone(string system, Architecture architecture) =>
+		Assert.Null(ManagedYtDlp.OfficialFor(OSPlatform.Create(system.ToUpperInvariant()), architecture, false));
 
 	public async ValueTask DisposeAsync()
 	{
@@ -452,8 +532,16 @@ public sealed class ToolManagerTests : IAsyncDisposable
 
 	private static byte[] ProgramOf(string version) => Encoding.UTF8.GetBytes($"#!/bin/sh\necho {version}\n");
 
-	private Task WriteManagedCopy(string version) =>
-		File.WriteAllBytesAsync(ManagedFile, ProgramOf(version), TestContext.Current.CancellationToken);
+	private string ManagedFileOf(string version) => Path.Combine(directory, $"yt-dlp-{version}", FakeGitHub.Program);
+
+	private Task WriteManagedCopy(string version)
+	{
+		Directory.CreateDirectory(Path.GetDirectoryName(ManagedFileOf(version))!);
+		return File.WriteAllBytesAsync(ManagedFileOf(version), ProgramOf(version), TestContext.Current.CancellationToken);
+	}
+
+	/// <summary>The names of everything in the tool directory.</summary>
+	private IEnumerable<string?> Copies() => Directory.GetFileSystemEntries(directory).Select(Path.GetFileName).Order(StringComparer.Ordinal);
 
 	private static async Task Until(Func<bool> condition)
 	{

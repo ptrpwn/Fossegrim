@@ -48,6 +48,7 @@ internal sealed class ChatTexts : IChatTexts
 			ChatNotice.Refused(var reason) => Format(reason),
 			ChatNotice.NotFound(var link, var failure) => Text("NotFound", link, Format(failure)),
 			ChatNotice.TrackFailed(var track, var failure) => Text("TrackFailed", track.Title, Format(failure)),
+			ChatNotice.PlaybackStopped(var failure) => Text("PlaybackStopped", Format(failure)),
 			ChatNotice.Current(var player) => Format(player),
 			// The markup keeps the bracket after the link out of it.
 			ChatNotice.CurrentTrack({ Current: { } item } player) => $"{FullName(player)} ([URL]{item.Track?.Link ?? item.Link}[/URL])",

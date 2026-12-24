@@ -31,6 +31,9 @@ public abstract record ChatNotice
 	/// <summary>A track was skipped because it could not be played. The channel reads it of the first one of several in a row.</summary>
 	public sealed record TrackFailed(TrackInfo Track, MediaFailure Failure) : ChatNotice;
 
+	/// <summary>The player stopped by itself, because one track after the other could not be played. The playlist stays.</summary>
+	public sealed record PlaybackStopped(MediaFailure Failure) : ChatNotice;
+
 	/// <summary>What plays now, or that nothing does.</summary>
 	public sealed record Current(PlayerView Player) : ChatNotice;
 

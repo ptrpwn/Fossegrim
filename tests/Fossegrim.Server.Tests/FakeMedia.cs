@@ -12,7 +12,7 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 	private static readonly string[] Hosts = ["www.youtube.com", "youtube.com", "youtu.be"];
 
 	private readonly ConcurrentDictionary<string, Func<int, Task<IReadOnlyList<TrackInfo>>>> tracks = new();
-	private readonly ConcurrentDictionary<string, string> brokenStreams = new();
+	private readonly ConcurrentDictionary<string, MediaFailure> brokenStreams = new();
 	private readonly ConcurrentDictionary<string, HeldStream> heldStreams = new();
 	private readonly ConcurrentDictionary<string, string> artists = new();
 	private readonly Channel<FakeAudioSource> opened = Channel.CreateUnbounded<FakeAudioSource>();
@@ -64,7 +64,7 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 	/// <summary>A track of this source, to be part of a playlist.</summary>
 	public TrackInfo Track(string link, string title, TimeSpan? duration = null) => new(Id, link, title, duration);
 
-	/// <summary>Makes a link resolve to a track once the returned source is completed.</summary>
+	/// <summary>Makes a link resolve to a track once the returned source is completed. Others wait for it, see <see cref="LookupTests"/>.</summary>
 	public TaskCompletionSource Hold(string link, string title, TimeSpan? duration = null)
 	{
 		var track = new TrackInfo(Id, link, title, duration);
@@ -78,7 +78,14 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 	}
 
 	/// <summary>Makes the stream of a link fail to open.</summary>
-	public void BreakStream(string link, string reason) => brokenStreams[link] = reason;
+	public void BreakStream(string link, string reason, MediaProblem problem = MediaProblem.Unavailable) =>
+		brokenStreams[link] = new MediaFailure(problem, reason);
+
+	/// <summary>Why nothing can be found or played at all; <c>null</c> while all is well.</summary>
+	public MediaFailure? Outage { get; set; }
+
+	/// <summary>From where on no track has any audio; <c>null</c> when each has it to its end.</summary>
+	public TimeSpan? AudioEnd { get; set; }
 
 	/// <summary>Makes getting the stream of a link wait, as yt-dlp that takes its time, until it is given up.</summary>
 	public HeldStream HoldStream(string link) => heldStreams[link] = new HeldStream();
@@ -95,6 +102,8 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 	public async Task<Resolution> ResolveAsync(string query, int maxItems, CancellationToken cancellationToken)
 	{
 		ImmutableInterlocked.Update(ref resolutions, all => all.Add((query, maxItems)));
+		if (Outage is { } outage)
+			throw new MediaException(outage.Problem, outage.Detail);
 		if (!tracks.TryGetValue(query, out var found))
 			throw new MediaException(MediaProblem.Unavailable, "This video is unavailable.");
 		var result = await found(maxItems).WaitAsync(cancellationToken);
@@ -106,8 +115,8 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 		ImmutableInterlocked.Update(ref streamed, all => all.Add(track));
 		if (heldStreams.TryRemove(track.Link, out var held))
 			await held.Wait(cancellationToken);
-		if (brokenStreams.TryGetValue(track.Link, out var reason))
-			throw new MediaException(MediaProblem.Unavailable, reason);
+		if ((Outage ?? brokenStreams.GetValueOrDefault(track.Link)) is { } failure)
+			throw new MediaException(failure.Problem, failure.Detail);
 		return StreamOf(track);
 	}
 
@@ -125,6 +134,10 @@ internal sealed class FakeMedia : IMediaSource, IAudioSourceFactory
 
 	public Task<IAudioSource> OpenAsync(StreamInfo stream, TimeSpan start, CancellationToken cancellationToken)
 	{
+		if (Outage is { } outage)
+			throw new MediaException(outage.Problem, outage.Detail);
+		if (start >= AudioEnd)
+			throw new MediaException(MediaProblem.NoAudio, "ffmpeg could not read the stream.");
 		var source = new FakeAudioSource(stream, start);
 		Interlocked.Increment(ref openedCount);
 		opened.Writer.TryWrite(source);

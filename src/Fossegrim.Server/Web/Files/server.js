@@ -51,6 +51,8 @@ export const remove = path => request("DELETE", path);
 export function follow(handlers, changed) {
 	let source = null;
 	let retry = 0;
+	// Grows whenever the events are no longer wanted, so that a try that is under way then does not open them again.
+	let closed = 0;
 
 	function open() {
 		source = new EventSource("/api/v1/events");
@@ -62,11 +64,15 @@ export function follow(handlers, changed) {
 			if (source.readyState !== EventSource.CLOSED)
 				return;
 			// Refused: either the login has ended, which this request finds out, or the server is not up yet.
-			retry = setTimeout(() => get("/bots").then(open, problem => problem.status === 401 || (retry = setTimeout(open, 3000))), 1000);
+			const before = closed;
+			retry = setTimeout(() => get("/bots").then(
+				() => closed === before && open(),
+				problem => { if (closed === before && problem.status !== 401) retry = setTimeout(open, 3000); }), 1000);
 		};
 	}
 
 	function close() {
+		closed++;
 		clearTimeout(retry);
 		source?.close();
 		source = null;

@@ -15,7 +15,7 @@ namespace Fossegrim.Server.Tests;
 internal sealed class FakeTools : IProcessRunner, ISearchPath
 {
 	/// <summary>The official program that the server picks on every machine, so that tests do the same everywhere.</summary>
-	public const string Asset = "yt-dlp_linux";
+	private static readonly YtDlpArchive Official = new(FakeGitHub.Archive, FakeGitHub.Program);
 
 	private ImmutableDictionary<string, Func<ProcessRequest, ProcessResult>> programs =
 		ImmutableDictionary<string, Func<ProcessRequest, ProcessResult>>.Empty;
@@ -38,7 +38,7 @@ internal sealed class FakeTools : IProcessRunner, ISearchPath
 		return path;
 	}
 
-	/// <summary>A program at a path that is not on the search path.</summary>
+	/// <summary>A program at a path that is not on the search path, or every program in a folder.</summary>
 	public void InstallAt(string path, Func<ProcessRequest, ProcessResult> program) =>
 		ImmutableInterlocked.Update(ref programs, all => all.SetItem(path, program));
 
@@ -49,8 +49,10 @@ internal sealed class FakeTools : IProcessRunner, ISearchPath
 	public Task<ProcessResult> RunAsync(ProcessRequest request, ProcessLimits limits, CancellationToken cancellationToken)
 	{
 		ImmutableInterlocked.Update(ref runs, all => all.Add(request));
-		return programs.TryGetValue(request.FileName, out var program)
-			? Task.FromResult(program(request))
+		var installed = programs.GetValueOrDefault(request.FileName)
+			?? programs.FirstOrDefault(program => request.FileName.StartsWith(program.Key + Path.DirectorySeparatorChar, StringComparison.Ordinal)).Value;
+		return installed is not null
+			? Task.FromResult(installed(request))
 			: Task.FromException<ProcessResult>(new MediaException(MediaProblem.ToolFailed, $"{Path.GetFileName(request.FileName)} could not be started: No such file or directory"));
 	}
 
@@ -66,6 +68,6 @@ internal sealed class FakeTools : IProcessRunner, ISearchPath
 		services.Replace(ServiceDescriptor.Singleton(provider =>
 			new GitHubReleases(GitHub, provider.GetRequiredService<TimeProvider>())));
 		if (dataDirectory is not null)
-			services.Replace(ServiceDescriptor.Singleton(new ManagedYtDlp(Path.Combine(dataDirectory, "tools"), Asset)));
+			services.Replace(ServiceDescriptor.Singleton(new ManagedYtDlp(Path.Combine(dataDirectory, "tools"), Official)));
 	}
 }

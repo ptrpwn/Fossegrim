@@ -126,6 +126,50 @@ public sealed class InstallServiceTests : ServerTest
 		Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 	}
 
+	/// <summary>An update must not end HTTPS or start with other data because someone did not type the options again.</summary>
+	[Fact]
+	public async Task UpdateWithoutOptionsKeepsThoseFromBefore()
+	{
+		await Install(options: ["--listen", "10.0.0.5:8443", "--https"]);
+		var unit = system.Files[UnitFile];
+
+		var update = await Update();
+
+		Assert.Equal(0, update.ExitCode);
+		Assert.Equal(unit, system.Files[UnitFile]);
+		Assert.Contains("Web interface: https://10.0.0.5:8443/", update.Output);
+		Assert.Contains($"The options are the same as before: --data-dir {DataDirectory} --listen 10.0.0.5:8443 --https", update.Output);
+	}
+
+	[Fact]
+	public async Task UpdateWithOptionsTakesOnlyThose()
+	{
+		await Install(options: ["--listen", "10.0.0.5:8443", "--https"]);
+
+		var update = await Update("--data-dir", DataDirectory, "--listen", "10.0.0.5:8080");
+
+		Assert.Contains($"ExecStart=/opt/fossegrim/fossegrim-server --data-dir {DataDirectory} --listen 10.0.0.5:8080\n", system.Files[UnitFile]);
+		Assert.Contains("Web interface: http://10.0.0.5:8080/", update.Output);
+		Assert.DoesNotContain("same as before: --", update.Output);
+	}
+
+	/// <summary>Such as those of the original Fossegrim, or what someone wrote by hand.</summary>
+	[Theory]
+	[InlineData("--public-address music.example.net:5443", "--public-address")]
+	[InlineData("--help", "cannot be kept")]
+	public async Task OptionsThatMeanNothingHereAreNotDroppedWithoutAWord(string options, string told)
+	{
+		var unit = $"[Service]\nExecStart=/opt/fossegrim/fossegrim-server --data-dir {DataDirectory} {options}\nUser=fossegrim\n";
+		system.Files[UnitFile] = unit;
+
+		var update = await Update();
+
+		Assert.Equal(1, update.ExitCode);
+		Assert.Contains(told, update.Error);
+		Assert.Empty(system.Commands);
+		Assert.Equal(unit, system.Files[UnitFile]);
+	}
+
 	[Fact]
 	public async Task QuotesTheDataDirectoryForSystemd()
 	{
@@ -219,8 +263,11 @@ public sealed class InstallServiceTests : ServerTest
 		system.Answer = line => line == "systemctl start fossegrim.service" ? new CommandResult(1, "Job failed") : answer(line);
 	}
 
-	private Task<CommandRun> Install(string? dataDirectory = null, params string[] options) => CommandRun.Start(
-		["install-service", "--data-dir", dataDirectory ?? DataDirectory, .. options],
-		Clock,
+	private Task<CommandRun> Install(string? dataDirectory = null, params string[] options) =>
+		Run(["install-service", "--data-dir", dataDirectory ?? DataDirectory, .. options]);
+
+	private Task<CommandRun> Update(params string[] options) => Run(["install-service", .. options]);
+
+	private Task<CommandRun> Run(string[] args) => CommandRun.Start(args, Clock,
 		services => services.Replace(ServiceDescriptor.Singleton<IOperatingSystem>(system)));
 }

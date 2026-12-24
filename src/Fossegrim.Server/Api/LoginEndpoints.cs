@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Claims;
 using Fossegrim.Contracts;
 using Fossegrim.Core.Logins;
@@ -20,7 +22,7 @@ internal static partial class LoginEndpoints
 	}
 
 	private static IResult SignIn(LoginRequest request, LoginService logins, HttpContext context, ILoggerFactory loggers) =>
-		Answer(logins.SignIn(request.Name ?? "", request.Password ?? "", AddressOf(context)), context, loggers);
+		Answer(logins.SignIn(request.Name ?? "", request.Password ?? "", VisitorOf(context)), context, loggers);
 
 	private static IResult SignOut(LoginService logins, HttpContext context)
 	{
@@ -32,7 +34,7 @@ internal static partial class LoginEndpoints
 
 	private static IResult ChangeAccount(
 		AccountRequest request, LoginService logins, HttpContext context, ILoggerFactory loggers) =>
-		Answer(logins.ChangeAccount(request.CurrentPassword, request.Name, request.Password, AddressOf(context)), context, loggers);
+		Answer(logins.ChangeAccount(request.CurrentPassword, request.Name, request.Password, VisitorOf(context)), context, loggers);
 
 	private static OperatorResponse Operator(LoginService logins) =>
 		new(logins.NameOf(AccountRole.Operator), logins.HasPassword(AccountRole.Operator));
@@ -55,8 +57,9 @@ internal static partial class LoginEndpoints
 	{
 		switch (result)
 		{
-		case SignInResult.SignedIn(var token):
+		case SignInResult.SignedIn(var token, var device):
 			LoginCookie.Write(context, token);
+			LoginCookie.WriteDevice(context, device);
 			return TypedResults.NoContent();
 
 		case SignInResult.Paused(var retryAfter):
@@ -86,15 +89,33 @@ internal static partial class LoginEndpoints
 		}
 	}
 
+	private static Visitor VisitorOf(HttpContext context) => new(NetworkOf(AddressOf(context)), LoginCookie.ReadDevice(context.Request));
+
 	// An IPv4 address looks like ::ffff:192.0.2.1 to a server that listens for IPv6 as well.
-	private static string AddressOf(HttpContext context) => context.Connection.RemoteIpAddress switch
+	private static IPAddress? AddressOf(HttpContext context) =>
+		context.Connection.RemoteIpAddress is { IsIPv4MappedToIPv6: true } mapped ? mapped.MapToIPv4() : context.Connection.RemoteIpAddress;
+
+	/// <summary>
+	/// The address, or with IPv6 the network it is in: every connection has a network of its own there, and could take
+	/// another of its many addresses for each guess.
+	/// </summary>
+	internal static string NetworkOf(IPAddress? address) => address switch
 	{
 		null => "",
-		{ IsIPv4MappedToIPv6: true } mapped => mapped.MapToIPv4().ToString(),
-		var address => address.ToString(),
+		{ AddressFamily: AddressFamily.InterNetworkV6 } => new IPNetwork(Network(address), NetworkBits).ToString(),
+		_ => address.ToString(),
 	};
+
+	private const int NetworkBits = 64;
+
+	private static IPAddress Network(IPAddress address)
+	{
+		var bytes = address.GetAddressBytes();
+		bytes.AsSpan(NetworkBits / 8).Clear();
+		return new IPAddress(bytes);
+	}
 
 	// In this form, so that tools such as fail2ban can read it.
 	[LoggerMessage(LogLevel.Warning, "Failed login from {Address}")]
-	private static partial void LogFailed(ILogger logger, string address);
+	private static partial void LogFailed(ILogger logger, IPAddress? address);
 }

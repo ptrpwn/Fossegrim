@@ -57,6 +57,27 @@ public sealed class SystemdUnitTests
 			+ "--certificate /etc/fossegrim/fullchain.pem --certificate-key /etc/fossegrim/privkey.pem\n", unit);
 	}
 
+	/// <summary>An update reads them back from the unit.</summary>
+	[Theory]
+	[InlineData("/var/lib/fossegrim")]
+	[InlineData("/srv/my music")]
+	[InlineData("/srv/100%/$HOME/%h")]
+	[InlineData("/srv/a \"loud\" 100% $$ \\ one\\")]
+	public void OptionsAreReadAsTheyWereWritten(string dataDirectory)
+	{
+		var service = new ServiceDefinition("/opt/fossegrim/fossegrim-server", new ServerOptions(
+			dataDirectory, IPEndPoint.Parse("[::1]:8443"), Https: true, new CertificateFiles("/etc/my certs/a.pem", "/etc/my certs/b.pem")));
+
+		Assert.Equal(service.Arguments, SystemdUnit.OptionsIn(SystemdUnit.Text(service)));
+	}
+
+	[Fact]
+	public void UnitWithoutOptionsHasNone()
+	{
+		Assert.Empty(SystemdUnit.OptionsIn("[Service]\nExecStart=/opt/fossegrim/fossegrim-server \n"));
+		Assert.Empty(SystemdUnit.OptionsIn(""));
+	}
+
 	private static string[] Unit(string dataDirectory, string? listen = null) =>
 		SystemdUnit.Text(new ServiceDefinition("/opt/fossegrim/fossegrim-server",
 			new ServerOptions(dataDirectory, listen is null ? null : IPEndPoint.Parse(listen), Https: false))).Split('\n');

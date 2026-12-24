@@ -91,8 +91,8 @@ public sealed class ListenTests : ServerTest
 
 		Assert.Equal(HttpStatusCode.TooManyRequests, paused.StatusCode);
 		Assert.Equal(HttpStatusCode.NoContent, other.StatusCode);
-		// The browser speaks HTTPS with the proxy, so it must not send the cookie without it.
-		Assert.Contains("secure", Assert.Single(other.Headers.GetValues("Set-Cookie")), StringComparison.OrdinalIgnoreCase);
+		// The browser speaks HTTPS with the proxy, so it must not send the cookies without it.
+		Assert.All(other.Headers.GetValues("Set-Cookie"), cookie => Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase));
 
 		async Task<HttpResponseMessage> SignIn(string visitor, string password)
 		{

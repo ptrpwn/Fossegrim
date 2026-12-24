@@ -63,6 +63,8 @@ internal sealed class PacketHandler<TIn, TOut>
 
 	public ClientId ClientId { get; set; }
 	private IPEndPoint? remoteAddress;
+	/// <summary>Where the packets of the server come from. See <see cref="IsFromServer"/>.</summary>
+	private EndPoint? answerAddress;
 	private int closed; // bool
 
 	public PacketEvent<TIn>? PacketEvent;
@@ -141,7 +143,7 @@ internal sealed class PacketHandler<TIn, TOut>
 			{
 				if (connect)
 				{
-					remoteAddress = address;
+					answerAddress = remoteAddress = address;
 					socket = new Socket(address.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
 					socket.Bind(new IPEndPoint(address.AddressFamily == AddressFamily.InterNetwork ? IPAddress.Any : IPAddress.IPv6Any, 0));
 
@@ -344,7 +346,12 @@ internal sealed class PacketHandler<TIn, TOut>
 
 				if (args.SocketError == SocketError.Success)
 				{
-					self.FetchPackets(args.Buffer.AsSpan(0, args.BytesTransferred));
+					try { self.FetchPackets(args.Buffer.AsSpan(0, args.BytesTransferred), args.RemoteEndPoint); }
+					catch (Exception ex)
+					{
+						// Nobody above would catch it, and it would end the whole program.
+						Log.LogError(ex, "Dropping a packet that cannot be handled");
+					}
 				}
 				else
 				{
@@ -368,12 +375,31 @@ internal sealed class PacketHandler<TIn, TOut>
 		}
 	}
 
-	private void FetchPackets(Span<byte> buffer)
+	private void FetchPackets(Span<byte> buffer, EndPoint? sender)
 	{
 		if (Packet<TIn>.FromRaw(buffer) is not { } packet)
 		{
 			// Invalid packet, ignore
-			LogRaw.LogWarning("Dropping invalid packet ({0} bytes)", buffer.Length);
+			LogRaw.LogDebug("Dropping invalid packet ({0} bytes)", buffer.Length);
+			return;
+		}
+
+		if (!IsFromServer(ref packet, sender))
+		{
+			if (LogRaw.IsDebugEnabled()) LogRaw.LogDebug("Dropping a packet from {0}, which is not the server", sender);
+			return;
+		}
+
+		if (packet.PacketType > PacketType.Init1)
+		{
+			if (LogRaw.IsDebugEnabled()) LogRaw.LogDebug("Dropping a packet of the unknown type {0}", packet.PacketType);
+			return;
+		}
+
+		if (packet.PacketType == PacketType.Init1 && tsCrypt.CryptoInitComplete)
+		{
+			// Anyone can write one, and a refusal would end the connection.
+			LogRaw.LogDebug("Dropping an init packet that comes after the handshake");
 			return;
 		}
 
@@ -438,6 +464,26 @@ internal sealed class PacketHandler<TIn, TOut>
 	#region Packet checking
 	// These methods are for low level packet processing which the
 	// rather high level TS3FullClient should not worry about.
+
+	/// <summary>
+	/// Whether the server sent the packet. A server with several addresses may answer from another one than it was asked at,
+	/// for example from 127.0.0.1 when it was asked at 127.0.1.1. It is recognized by the random number of our greeting,
+	/// which its first answer repeats and nobody else knows, and its packets come from there from then on.
+	/// </summary>
+	private bool IsFromServer(ref Packet<TIn> packet, EndPoint? sender)
+	{
+		if (Equals(sender, answerAddress))
+			return true;
+		lock (sendLoopLock)
+		{
+			if (packet.PacketType != PacketType.Init1 || initPacketCheck is not { } greeting
+				|| !TsCrypt.RepeatsGreeting(greeting.Packet.Data, packet.Raw.AsSpan(TsCrypt.MacLen + Packet<TIn>.HeaderLength)))
+				return false;
+			answerAddress = sender;
+		}
+		Log.LogDebug("The server answers from {0}", sender);
+		return true;
+	}
 
 	private void FindIncomingGenerationId(ref Packet<TIn> packet)
 	{
@@ -617,7 +663,6 @@ internal sealed class PacketHandler<TIn, TOut>
 		{
 			if (initPacketCheck is null)
 				return true;
-			// optional: add random number check from init data
 			if (!tsCrypt.ProcessInit1<TIn>(packet.Data).Get(out var forwardData, out var error))
 			{
 				if (LogRaw.IsDebugEnabled()) LogRaw.LogDebug("Error init: {0}", error);

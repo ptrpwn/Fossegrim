@@ -73,6 +73,12 @@ public enum MediaProblem
 	/// <summary>The link or the source of a track can no longer be played.</summary>
 	NotPlayable,
 
+	/// <summary>The source turns the whole server away for now, whatever it asks for.</summary>
+	Blocked,
+
+	/// <summary>The source did not answer.</summary>
+	Unreachable,
+
 	/// <summary>yt-dlp is too old for YouTube.</summary>
 	ToolTooOld,
 
@@ -90,9 +96,15 @@ public enum MediaProblem
 }
 
 /// <summary>Why a track could not be found or played.</summary>
-/// <param name="Detail">In English, for the log and the app. Of <see cref="MediaProblem.Unavailable"/>, the words of the source.</param>
+/// <param name="Detail">
+/// In English, for the log and the app. Of <see cref="MediaProblem.Unavailable"/> and <see cref="MediaProblem.Blocked"/>, the
+/// words of the source.
+/// </param>
 public sealed record MediaFailure(MediaProblem Problem, string Detail)
 {
+	/// <summary>Whether the reason lies in this track alone, so that others may well be played.</summary>
+	public bool IsOfTheTrack => Problem is MediaProblem.NothingFound or MediaProblem.Unavailable or MediaProblem.NotPlayable;
+
 	public static MediaFailure Of(Exception exception) => exception is MediaException media
 		? new(media.Problem, media.Message)
 		: new(MediaProblem.Unexpected, $"Unexpected error ({exception.GetType().Name}).");

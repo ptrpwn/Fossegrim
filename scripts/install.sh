@@ -4,7 +4,7 @@
 #
 #   sudo ./install.sh --listen 0.0.0.0:8080
 #
-# Running it again updates the program. Settings, bots and playlists stay.
+# Running it again updates the program. Settings, bots and playlists stay, and without options also those from before.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 

@@ -31,7 +31,7 @@ internal sealed class FakeOperatingSystem : IOperatingSystem
 		}
 	}
 
-	/// <summary>The files the program wrote, by path.</summary>
+	/// <summary>The files the program wrote or finds, by path.</summary>
 	public Dictionary<string, string> Files { get; } = [];
 
 	/// <summary>The program files that were copied, as source and target.</summary>
@@ -44,6 +44,12 @@ internal sealed class FakeOperatingSystem : IOperatingSystem
 			commands.Add(line);
 		OnCommand(line);
 		return Answer(line) ?? new CommandResult(0, "");
+	}
+
+	public string? ReadFile(string path)
+	{
+		lock (gate)
+			return Files.GetValueOrDefault(path);
 	}
 
 	public void WriteFile(string path, string content)

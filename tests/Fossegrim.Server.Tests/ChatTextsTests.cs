@@ -31,6 +31,7 @@ public sealed class ChatTextsTests
 		.. Enum.GetValues<Refusal>().Select(reason => new ChatNotice.Refused(reason)),
 		.. Enum.GetValues<MediaProblem>().Select(problem => new ChatNotice.NotFound(Zoo.Link, new MediaFailure(problem, "Private video"))),
 		.. Enum.GetValues<MediaProblem>().Select(problem => new ChatNotice.TrackFailed(Zoo, new MediaFailure(problem, "Private video"))),
+		.. Enum.GetValues<MediaProblem>().Select(problem => new ChatNotice.PlaybackStopped(new MediaFailure(problem, "Private video"))),
 		new ChatNotice.Current(new PlayerView(PlayerState.Idle, null, 50)),
 		new ChatNotice.Current(new PlayerView(PlayerState.Playing, Item, 50)),
 		new ChatNotice.Current(new PlayerView(PlayerState.Paused, Item with { Track = Zoo with { Duration = null } }, 50)),

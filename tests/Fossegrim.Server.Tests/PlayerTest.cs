@@ -15,11 +15,12 @@ public abstract class PlayerTest : BotTest
 	/// Connects the bot if it is not, and plays the link from the API until its audio has started.
 	/// Takes the description that says so.
 	/// </summary>
+	/// <param name="duration">19 seconds unless given.</param>
 	/// <returns>The ID of the item.</returns>
 	private protected static async Task<Guid> Playing(InMemoryServer server, BotClient bot, string link = Zoo,
-		string title = "Me at the zoo")
+		string title = "Me at the zoo", TimeSpan? duration = null)
 	{
-		server.Media.Add(link, title, TimeSpan.FromSeconds(19));
+		server.Media.Add(link, title, duration ?? TimeSpan.FromSeconds(19));
 		var connection = server.Voice.Connection;
 		if (!connection.IsConnected)
 			await ConnectSuccessfully(server, bot);

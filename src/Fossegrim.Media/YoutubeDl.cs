@@ -95,9 +95,7 @@ internal sealed class YoutubeDl(IProcessRunner runner, MediaTools tools)
 			if (colon >= 0)
 				message = message[(colon + 2)..];
 		}
-		return message.Length == 0
-			? new MediaException(MediaProblem.ToolFailed, NoError)
-			: new MediaException(MediaProblem.Unavailable, message);
+		return message.Length == 0 ? new MediaException(MediaProblem.ToolFailed, NoError) : YtDlpErrors.Read(message);
 	}
 
 	private const string NoError = "yt-dlp could not find the video.";

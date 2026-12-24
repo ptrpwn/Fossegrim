@@ -6,7 +6,7 @@ namespace Fossegrim.Media.Processes;
 /// </summary>
 public interface IProcessRunner
 {
-	/// <summary>Runs a program to its end.</summary>
+	/// <summary>Runs a program to its end. What it leaves in its temporary files is deleted, also when it is killed.</summary>
 	/// <exception cref="Core.Media.MediaException">
 	/// The program could not be started, took longer than the timeout or wrote more than the limit; then it is killed.
 	/// </exception>

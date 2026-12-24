@@ -47,9 +47,10 @@ public sealed record ChatRoles(
 		};
 	}
 
-	private static List<string>? Cleaned(IReadOnlyList<string> entries)
+	/// <param name="entries">As someone sent them, so that also a <c>null</c> can be among them.</param>
+	private static List<string>? Cleaned(IReadOnlyList<string?> entries)
 	{
-		var cleaned = entries.Select(entry => entry.Trim()).Distinct(StringComparer.Ordinal).ToList();
+		var cleaned = entries.Select(entry => entry?.Trim() ?? "").Distinct(StringComparer.Ordinal).ToList();
 		return cleaned.Count <= MaxEntries
 			&& cleaned.TrueForAll(entry => entry.Length is > 0 and <= MaxEntryLength
 				&& !entry.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))

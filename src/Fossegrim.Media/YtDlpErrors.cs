@@ -1,8 +1,9 @@
 using System.Text.RegularExpressions;
+using Fossegrim.Core.Media;
 
 namespace Fossegrim.Media;
 
-/// <summary>What yt-dlp writes when it is too old for YouTube.</summary>
+/// <summary>What the errors of yt-dlp mean.</summary>
 internal static partial class YtDlpErrors
 {
 	// Not "Confirm you are on the latest version": yt-dlp ends every error it did not expect with it, its own bugs too.
@@ -16,9 +17,47 @@ internal static partial class YtDlpErrors
 		"Signature extraction failed",
 	];
 
-	public static bool MeanTooOld(string error) =>
-		TooOld.Any(text => error.Contains(text, StringComparison.Ordinal)) || UnsupportedSolver().IsMatch(error);
+	/// <summary>How YouTube turns the whole server away for a while, whatever it asks for.</summary>
+	private static readonly string[] Blocked =
+	[
+		"not a bot",
+		"rate-limited",
+		"try again later",
+		"captcha",
+		"likely being blocked",
+		"The page needs to be reloaded",
+		"HTTP Error 403",
+		"HTTP Error 429",
+	];
+
+	/// <summary>yt-dlp does not get along with YouTube, whatever the video.</summary>
+	private static readonly string[] OwnTrouble = ["please report this issue", "Requested format is not available"];
+
+	/// <summary>What only helps those who run yt-dlp by hand, or develop it. It always comes last.</summary>
+	private static readonly string[] Advice =
+		[" (caused by ", "; please report this issue", " Use --", " It is recommended to use `"];
+
+	public static bool MeanTooOld(string error) => Has(error, TooOld) || UnsupportedSolver().IsMatch(error);
+
+	/// <param name="message">One error without its prefix.</param>
+	public static MediaException Read(string message)
+	{
+		var problem = Has(message, Blocked) ? MediaProblem.Blocked
+			: Has(message, OwnTrouble) ? MediaProblem.ToolFailed
+			: message.StartsWith("Unable to download", StringComparison.Ordinal) && !WrongLink().IsMatch(message) ? MediaProblem.Unreachable
+			: MediaProblem.Unavailable;
+		foreach (var advice in Advice)
+			if (message.IndexOf(advice, StringComparison.Ordinal) is var start and > 0)
+				message = message[..start];
+		return new MediaException(problem, message);
+	}
+
+	private static bool Has(string error, string[] texts) => texts.Any(text => error.Contains(text, StringComparison.Ordinal));
 
 	[GeneratedRegex(@"Challenge solver \S+ script version \S+ is not supported")]
 	private static partial Regex UnsupportedSolver();
+
+	/// <summary>YouTube answers like this when there is nothing at a link: 400 for a playlist, 404 for a channel.</summary>
+	[GeneratedRegex("HTTP Error 4[0-9]{2}")]
+	private static partial Regex WrongLink();
 }

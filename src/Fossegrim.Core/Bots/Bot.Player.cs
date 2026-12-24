@@ -32,19 +32,27 @@ internal sealed partial class Bot
 
 	private const int MaxUsedStreams = 20;
 
+	/// <summary>
+	/// Whoever jumps into the last moment of a track wants its end. The duration is rounded, so there may be no audio left.
+	/// </summary>
+	private static readonly TimeSpan LastMoment = TimeSpan.FromSeconds(1);
+
+	/// <summary>If there is no audio so close to the end of a track, it has ended: some have less audio than picture.</summary>
+	private static readonly TimeSpan SilentEnd = TimeSpan.FromSeconds(10);
+
 	// The stream of the item that plays next, got while the current one plays, so that it starts at once; null when none
 	// is being got.
 	private ItemStream? nextStream;
 
-	// Whether the current item was started again after its stream broke off. It is not tried a third time.
+	// Whether the current item was started again after its stream broke off. If that does not play well, it is not tried a
+	// third time.
 	private bool retried;
+
+	// An item that broke off when the bot stopped by itself, and how far it had got. It goes on there when it plays next.
+	private (Guid Item, TimeSpan Position)? brokeOffAt;
 
 	// Whether the channel was told that the current item plays. Not again when it goes on after a break.
 	private bool announced;
-
-	// Whether the channel was told that a track could not be played, and nothing has played since. Of a whole playlist that
-	// cannot be played, the first one says enough.
-	private bool toldOfFailure;
 
 	// When the position was published last, as a timestamp of the clock.
 	private long? positionPublishedAt;
@@ -59,7 +67,8 @@ internal sealed partial class Bot
 	// The last played track that was given to be stored. The next one waits for it.
 	private Task storingHistory = Task.CompletedTask;
 
-	// Whether someone stopped the player. Then nothing starts by itself until someone plays or adds something.
+	// Whether the player was stopped, by someone or because nothing could be played. Then nothing starts by itself until
+	// someone plays or adds something.
 	private bool held;
 
 	// The item that played when someone stopped the player, which plays again when someone plays. Null once something started.
@@ -119,7 +128,7 @@ internal sealed partial class Bot
 
 		case PlayerState.Paused when state.Connection.State == ConnectionState.Connected:
 			// Its source is gone; it goes on where it was paused.
-			Start(state.Player.Current!, state.Player.Position, KnownStreamOf(state.Player.Current!));
+			GoOn(state.Player.Current!, state.Player.Position, KnownStreamOf(state.Player.Current!));
 			break;
 
 		case PlayerState.Paused:
@@ -150,14 +159,20 @@ internal sealed partial class Bot
 
 	private Result<PlayerView> HandleStop()
 	{
-		held = true;
 		playNow.Clear();
-		if (state.Player.Current is { } current)
+		var current = state.Player.Current;
+		var (queue, played) = WithoutCurrent(state.Queue);
+		// Nobody was told yet of what may be played later, and it would be lost.
+		queue = WithBroken(queue, 0);
+		ForgetFailures();
+		if (current is not null)
 		{
-			var (queue, played) = WithoutCurrent(state.Queue);
 			GoIdle(queue, played);
 			stopped = current.Id;
 		}
+		else
+			Change(state with { Queue = queue });
+		HoldQueue();
 		return state.Player;
 	}
 
@@ -206,6 +221,7 @@ internal sealed partial class Bot
 			origins.Remove(item.Id);
 			playNow.Remove(item.Id);
 		}
+		ForgetFailures();
 		if (count > 0)
 			Change(state with { Queue = [] });
 		return count;
@@ -271,12 +287,14 @@ internal sealed partial class Bot
 			return Refusal.NotCurrent;
 		if (item.Track?.Duration is not { } duration || position < TimeSpan.Zero || position > duration)
 			return Refusal.InvalidPosition;
+		// If the stream breaks off, that is somewhere else than before.
+		retried = false;
 		switch (state.Player.State)
 		{
 		case PlayerState.Playing or PlayerState.Starting:
 			if (playing is not null)
 				StopAudio();
-			Start(item, position, KnownStreamOf(item));
+			GoOn(item, position, KnownStreamOf(item));
 			break;
 
 		case PlayerState.Paused:
@@ -350,7 +368,10 @@ internal sealed partial class Bot
 		if (start != starting)
 			return;
 		starting = null;
-		SkipBroken(start.Item, failure);
+		if (failure.Problem == MediaProblem.NoAudio && IsAtEnd(start.Item, start.From, SilentEnd))
+			OnTrackEnded(start.Item, repeats: true);
+		else
+			SkipBroken(start.Item, failure);
 	}
 
 	private void Handle(PlaybackEvent change)
@@ -360,7 +381,9 @@ internal sealed partial class Bot
 		switch (change)
 		{
 		case PlaybackEvent.Started:
-			toldOfFailure = false;
+			// The bot did not stop because of what could not be played before this, so the channel hears of it now.
+			if (!broken.IsEmpty)
+				TellOfFailure(broken[0]);
 			// It may have been paused right before its first audio was sent.
 			if (state.Player.State == PlayerState.Starting)
 				Change(state with { Player = state.Player with { State = PlayerState.Playing } });
@@ -375,6 +398,8 @@ internal sealed partial class Bot
 			break;
 
 		case PlaybackEvent.Progressed(_, var played) when state.Player.State == PlayerState.Playing:
+			if (played >= PlaysWell)
+				OnPlaysWell();
 			if (positionPublishedAt is { } published && time.GetElapsedTime(published) < PositionInterval)
 				break;
 			positionPublishedAt = time.GetTimestamp();
@@ -385,7 +410,7 @@ internal sealed partial class Bot
 			// Often only the stream address has expired; a fresh one goes on where it broke off.
 			playing = null;
 			retried = true;
-			Start(current, state.Player.Position);
+			GoOn(current, state.Player.Position);
 			break;
 
 		case PlaybackEvent.Ended(_, TrackEndReason.Error):
@@ -395,17 +420,38 @@ internal sealed partial class Bot
 
 		case PlaybackEvent.Ended:
 			playing = null;
+			OnPlaysWell();
 			// Something without any length would start again and again at once.
-			var repeats = state.Player.Position > TimeSpan.Zero;
-			if (repeats && state.Player.Repeat == RepeatMode.One)
-			{
-				retried = false;
-				Start(current, TimeSpan.Zero, KnownStreamOf(current));
-			}
-			else
-				PlayNext(repeats);
+			OnTrackEnded(current, repeats: state.Player.Position > TimeSpan.Zero);
 			break;
 		}
+	}
+
+	/// <summary>The current item goes on from there; at its end, what comes after it.</summary>
+	/// <param name="early">See <see cref="Start"/>.</param>
+	private void GoOn(QueueItem current, TimeSpan from, ItemStream? early = null)
+	{
+		if (IsAtEnd(current, from, LastMoment))
+			OnTrackEnded(current, repeats: true);
+		else
+			Start(current, from, early);
+	}
+
+	/// <summary>Whether no more than this is left of the item from there on. Its start is never its end, however short it is.</summary>
+	private static bool IsAtEnd(QueueItem item, TimeSpan from, TimeSpan left) =>
+		from > TimeSpan.Zero && item.Track?.Duration is { } duration && duration - from <= left;
+
+	/// <summary>The current item has played to its end: it starts again, if it repeats, or the next one plays.</summary>
+	/// <param name="repeats">Whether it may play again by itself.</param>
+	private void OnTrackEnded(QueueItem current, bool repeats)
+	{
+		if (repeats && state.Player.Repeat == RepeatMode.One)
+		{
+			retried = false;
+			Start(current, TimeSpan.Zero, KnownStreamOf(current));
+		}
+		else
+			PlayNext(repeats);
 	}
 
 	private void Remember(HistoryEntry entry)
@@ -421,27 +467,13 @@ internal sealed partial class Bot
 		await Task.Run(() => storage.AddToHistory(entry));
 	}
 
-	/// <summary>Tells everyone why the item was skipped, unless the one before was skipped as well, and plays the next one.</summary>
-	private void SkipBroken(QueueItem item, MediaFailure failure)
-	{
-		errors.PlaybackFailed(Id, item.Link, failure.Detail);
-		if (item.Track is { } track && !toldOfFailure)
-		{
-			toldOfFailure = true;
-			Tell(ChatTarget.Channel.Instance, new ChatNotice.TrackFailed(track, failure));
-		}
-		events.Publish(new BotEvent.TrackSkipped(Id, state.Version, item, failure));
-		// It does not count as played, so nobody goes back to it.
-		Advance(state.Queue, state.Played);
-	}
-
 	/// <summary>The current item goes on where it was, or the queue starts.</summary>
 	private void OnConnected()
 	{
 		if (state.Player.State == PlayerState.Paused && resumeOnConnect)
 		{
 			resumeOnConnect = false;
-			Start(state.Player.Current!, state.Player.Position);
+			GoOn(state.Player.Current!, state.Player.Position);
 		}
 		else
 			StartIfIdle();
@@ -469,7 +501,7 @@ internal sealed partial class Bot
 		Change(state with { Player = state.Player with { State = PlayerState.Paused } });
 	}
 
-	/// <summary>Starts the queue, unless someone stopped the player.</summary>
+	/// <summary>Starts the queue, unless the player was stopped.</summary>
 	private void StartIfIdle()
 	{
 		if (state.Player.State == PlayerState.Idle && !held)
@@ -519,9 +551,21 @@ internal sealed partial class Bot
 				early = fetched;
 				nextStream = null;
 			}
+			var from = brokeOffAt is { } broke && broke.Item == next.Id ? broke.Position : TimeSpan.Zero;
+			brokeOffAt = null;
 			Change(state with { Queue = queue.RemoveAt(0), Played = played });
-			Start(next, TimeSpan.Zero, early);
+			Start(next, from, early);
 			return;
+		}
+		if (queue.IsEmpty)
+		{
+			// Nothing is left to try.
+			if (MayPlayLater)
+			{
+				GiveUp(queue, played);
+				return;
+			}
+			ForgetFailures();
 		}
 		if (state.Player.State == PlayerState.Idle)
 			Change(state with { Queue = queue, Played = played });
@@ -582,7 +626,7 @@ internal sealed partial class Bot
 		{
 			var track = item.Track!;
 			if (found is null && media.Of(track) is { } source)
-				found = await source.GetStreamAsync(track, cancellation.Token);
+				found = await GetStreamAsync(source, track, cancellation.Token);
 			return found is null ? null : await Measured(track, found, cancellation.Token);
 		}
 		catch (Exception)
@@ -590,6 +634,12 @@ internal sealed partial class Bot
 			// Its start gets a fresh one, and says what is wrong when that fails too.
 			return null;
 		}
+	}
+
+	private async Task<StreamInfo> GetStreamAsync(IMediaSource source, TrackInfo track, CancellationToken cancellationToken)
+	{
+		using var turn = await media.Turn(playsNext: true, cancellationToken);
+		return await source.GetStreamAsync(track, cancellationToken);
 	}
 
 	/// <summary>The stream with how loud it is. A live stream, which has no duration, cannot be heard to its end before.</summary>
@@ -654,7 +704,7 @@ internal sealed partial class Bot
 			if (opened is null)
 			{
 				since = time.GetTimestamp();
-				var fresh = await source.GetStreamAsync(track, cancellation.Token);
+				var fresh = await GetStreamAsync(source, track, cancellation.Token);
 				// The track is as loud as before, wherever it is read.
 				stream = stream?.Loudness is { } loudness
 					? fresh with { Loudness = loudness }

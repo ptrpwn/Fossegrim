@@ -66,10 +66,7 @@ internal static partial class ServerProgram
 				return 0;
 
 			case ServerCommand.InstallService:
-				await using (var app = CreateApp(commandLine.ConfigurationArguments, output, replaceServices))
-				{
-					ActivatorUtilities.CreateInstance<ServiceInstaller>(app.Services).Install();
-				}
+				await InstallService(commandLine, output, replaceServices);
 				return 0;
 
 			default:
@@ -89,6 +86,32 @@ internal static partial class ServerProgram
 			await error.WriteLineAsync(e.Message);
 			return 1;
 		}
+	}
+
+	/// <summary>
+	/// Without options, an update goes on with those of the installed service. Otherwise it would come back without HTTPS, at
+	/// another port or with other data, just because someone did not type them again.
+	/// </summary>
+	private static async Task InstallService(CommandLine commandLine, TextWriter output, Action<IServiceCollection>? replaceServices)
+	{
+		IReadOnlyList<string> kept = [];
+		if (!commandLine.HasOptions)
+		{
+			await using var before = CreateApp(commandLine.ConfigurationArguments, output, replaceServices);
+			if (before.Services.GetRequiredService<IOperatingSystem>().ReadFile(SystemdUnit.FilePath) is { } unit)
+				kept = SystemdUnit.OptionsIn(unit);
+		}
+		if (kept.Count > 0)
+			commandLine = CommandLine.TryParse(["install-service", .. kept], isRoot: true, out var same, out var problem)
+				&& same.Command == ServerCommand.InstallService
+					? same
+					: throw new CommandException($"The options of the installed service cannot be kept. {problem}\n"
+						+ $"Give the ones you want, for example: --data-dir {ServerOptions.ServiceDataDirectory}");
+
+		await using var app = CreateApp(commandLine.ConfigurationArguments, output, replaceServices);
+		ActivatorUtilities.CreateInstance<ServiceInstaller>(app.Services).Install();
+		if (kept.Count > 0)
+			await output.WriteLineAsync($"The options are the same as before: {string.Join(' ', kept)}");
 	}
 
 	/// <summary>Has to run before the server is started.</summary>
@@ -298,6 +321,8 @@ internal static partial class ServerProgram
 	{
 		// Same answer to a malformed request in every environment.
 		services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
+		// A null where a request has to have something makes it malformed, too.
+		services.ConfigureHttpJsonOptions(options => options.SerializerOptions.RespectNullableAnnotations = true);
 
 		services
 			.AddAuthentication(LoginCookieHandler.SchemeName)

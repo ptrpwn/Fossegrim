@@ -24,7 +24,7 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 
 	private static readonly IdentityData Identity = IdentityData.GenerateNewIdentity(0);
 
-	private readonly UdpClient udp = new(new IPEndPoint(IPAddress.Loopback, 0));
+	private readonly UdpClient udp;
 	private readonly TcpListener fileTransfer = new(IPAddress.Loopback, 0);
 	private readonly TsCrypt crypt = new(Identity);
 	private readonly CancellationTokenSource stopping = new();
@@ -35,6 +35,7 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 	private readonly Task transferring;
 
 	private ImmutableList<string> commands = [];
+	private ImmutableList<ushort> answeredPings = [];
 	private int voicePackets;
 	private IPEndPoint? client;
 	private bool keysExchanged;
@@ -42,17 +43,37 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 	private bool fragmentsCompressed;
 	private string nickname = "";
 
-	private FakeTeamSpeakServer()
+	private FakeTeamSpeakServer(IPAddress address)
 	{
+		udp = new UdpClient(new IPEndPoint(address, 0));
 		fileTransfer.Start();
 		receiving = ReceiveAsync();
 		transferring = TransferAsync();
 	}
 
-	public static FakeTeamSpeakServer Start() => new();
+	public static FakeTeamSpeakServer Start() => new(IPAddress.Loopback);
+
+	/// <summary>
+	/// Listens on all addresses of the machine, as a real server does. Then the machine chooses which one an answer comes
+	/// from: asked at 127.0.1.1, it answers from 127.0.0.1.
+	/// </summary>
+	public static FakeTeamSpeakServer StartOnAllAddresses() => new(IPAddress.Any);
 
 	/// <summary>Where the client connects to.</summary>
 	public string Address => udp.Client.LocalEndPoint!.ToString()!;
+
+	public int Port => ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+
+	/// <summary>
+	/// Whether the server repeats the random number of the greeting, as most do. Some networks were seen to get another one.
+	/// </summary>
+	public bool RepeatsGreeting { get; set; } = true;
+
+	/// <summary>Called with the address of the client when it greets the server, before the server answers.</summary>
+	public Action<IPEndPoint>? Greeted { get; set; }
+
+	/// <summary>Where the client sends from, once it has sent something.</summary>
+	public IPEndPoint? ClientAddress => client;
 
 	/// <summary>The key the server hands out for a download.</summary>
 	public string TransferKey { get; set; } = "transfer-key";
@@ -81,6 +102,9 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 	/// <summary>Every command the client sent, as text, including the one in the handshake.</summary>
 	public IReadOnlyList<string> Commands => commands;
 
+	/// <summary>The numbers of the pings that the client answered.</summary>
+	public IReadOnlyList<ushort> AnsweredPings => answeredPings;
+
 	/// <summary>How many voice packets the client sent.</summary>
 	public int VoicePackets => Volatile.Read(ref voicePackets);
 
@@ -102,6 +126,22 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 	{
 		lock (gate)
 			SendCommand(command);
+	}
+
+	/// <summary>
+	/// Sends a packet that nobody encrypted, as someone can who reads along: the signature it needs stands in every ping.
+	/// </summary>
+	/// <param name="number">That of the next packet of the server unless given.</param>
+	/// <param name="from">Whose address it comes from; the server's unless given.</param>
+	public void SendUnencrypted(PacketType type, byte[] data, ushort? number = null, UdpClient? from = null)
+	{
+		lock (gate)
+		{
+			var packet = new Packet<S2C>(data, type, number ?? (type <= PacketType.Init1 ? packetIds[(int)type] : (ushort)0), 0);
+			packet.PacketFlags |= PacketFlags.Unencrypted;
+			crypt.Encrypt(ref packet);
+			(from ?? udp).Send(packet.Raw, packet.Raw.Length, client);
+		}
 	}
 
 	public async ValueTask DisposeAsync()
@@ -151,6 +191,10 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 		case PacketType.Ping:
 			Send(PacketType.Pong, IdOf(packet.PacketId), PacketFlags.Unencrypted);
 			break;
+
+		case PacketType.Pong:
+			answeredPings = answeredPings.Add(BinaryPrimitives.ReadUInt16BigEndian(packet.Data));
+			break;
 		}
 	}
 
@@ -159,9 +203,15 @@ public sealed class FakeTeamSpeakServer : IAsyncDisposable
 		switch (data[4])
 		{
 		case 0:
+			Greeted?.Invoke(client!);
 			var cookie = new byte[21];
 			cookie[0] = 1;
 			Random.Shared.NextBytes(cookie.AsSpan(1));
+			if (RepeatsGreeting)
+			{
+				data.AsSpan(9, 4).CopyTo(cookie.AsSpan(17));
+				cookie.AsSpan(17).Reverse();
+			}
 			Send(PacketType.Init1, cookie, PacketFlags.Unencrypted);
 			break;
 

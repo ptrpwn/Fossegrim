@@ -8,9 +8,31 @@ namespace Fossegrim.Media.Processes;
 /// <summary>Starts real processes, without a shell, with nothing to read on their input.</summary>
 public sealed class ProcessRunner(TimeProvider time) : IProcessRunner
 {
+	/// <summary>Where programs look up the folder for their temporary files: on Unix, and on Windows.</summary>
+	private static readonly string[] TemporaryFolder = ["TMPDIR", "TMP", "TEMP"];
+
+	/// <summary>
+	/// The program gets a folder of its own for its temporary files. A yt-dlp that is one single file unpacks 85 MB there, which
+	/// it only removes itself when it is not killed.
+	/// </summary>
 	public async Task<ProcessResult> RunAsync(ProcessRequest request, ProcessLimits limits, CancellationToken cancellationToken)
 	{
-		using var process = StartProcess(request);
+		var temporary = CreateTemporaryFolder();
+		try
+		{
+			return await RunAsync(request, limits, temporary, cancellationToken);
+		}
+		finally
+		{
+			if (temporary is not null)
+				await DeleteAsync(temporary);
+		}
+	}
+
+	private async Task<ProcessResult> RunAsync(ProcessRequest request, ProcessLimits limits, string? temporary,
+		CancellationToken cancellationToken)
+	{
+		using var process = StartProcess(request, temporary);
 		using var timeout = new CancellationTokenSource(limits.Timeout, time);
 		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
 		// Reading ends once the process is killed, whether reading itself can be cancelled or not.
@@ -35,9 +57,42 @@ public sealed class ProcessRunner(TimeProvider time) : IProcessRunner
 		return new ProcessResult(process.ExitCode, Encoding.UTF8.GetString(output), Encoding.UTF8.GetString(errorText));
 	}
 
-	public IRunningProcess Start(ProcessRequest request, int maxErrorBytes) => new RunningProcess(StartProcess(request), maxErrorBytes);
+	public IRunningProcess Start(ProcessRequest request, int maxErrorBytes) =>
+		new RunningProcess(StartProcess(request, null), maxErrorBytes);
 
-	private static Process StartProcess(ProcessRequest request)
+	/// <returns><c>null</c> when there cannot be one, such as on a full disk. The program then uses the one it always does.</returns>
+	private static string? CreateTemporaryFolder()
+	{
+		try
+		{
+			return Directory.CreateTempSubdirectory("fossegrim-").FullName;
+		}
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+		{
+			return null;
+		}
+	}
+
+	private static async Task DeleteAsync(string folder)
+	{
+		// What a killed program started may take a moment to end, and could still write.
+		for (var attempt = 1; attempt <= 5; attempt++)
+			try
+			{
+				Directory.Delete(folder, recursive: true);
+				return;
+			}
+			catch (DirectoryNotFoundException)
+			{
+				return;
+			}
+			catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+			{
+				await Task.Delay(attempt * 100);
+			}
+	}
+
+	private static Process StartProcess(ProcessRequest request, string? temporary)
 	{
 		var info = new ProcessStartInfo(request.FileName)
 		{
@@ -49,6 +104,9 @@ public sealed class ProcessRunner(TimeProvider time) : IProcessRunner
 		};
 		foreach (var argument in request.Arguments)
 			info.ArgumentList.Add(argument);
+		if (temporary is not null)
+			foreach (var variable in TemporaryFolder)
+				info.Environment[variable] = temporary;
 		var process = new Process { StartInfo = info };
 		try
 		{

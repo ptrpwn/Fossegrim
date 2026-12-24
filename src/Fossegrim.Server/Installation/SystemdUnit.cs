@@ -95,6 +95,14 @@ internal static partial class SystemdUnit
 		return text.ToString();
 	}
 
+	/// <summary>The options of the server in a unit like this, as on its command line.</summary>
+	public static IReadOnlyList<string> OptionsIn(string unit)
+	{
+		const string start = "ExecStart=";
+		var line = unit.Split('\n').FirstOrDefault(line => line.StartsWith(start, StringComparison.Ordinal));
+		return line is null ? [] : [.. Words().Matches(line[start.Length..]).Skip(1).Select(word => Unquote(word.Value))];
+	}
+
 	/// <summary>Whether systemd creates the data directory itself: only directly in /var/lib.</summary>
 	public static bool CreatesDataDirectory(string dataDirectory) => StateDirectory(dataDirectory) is not null;
 
@@ -116,6 +124,21 @@ internal static partial class SystemdUnit
 		return $"\"{escaped.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
 	}
 
+	private static string Unquote(string word)
+	{
+		var escaped = word.StartsWith('"') ? Escaped().Replace(word[1..^1], "$1") : word;
+		return escaped.Replace("%%", "%", StringComparison.Ordinal).Replace("$$", "$", StringComparison.Ordinal);
+	}
+
 	[GeneratedRegex(@"^[A-Za-z0-9/._:\-\[\]@+=,%$]+$")]
 	private static partial Regex PlainWord();
+
+	/// <summary>Up to the next space, or in quotes, where a backslash stands before what would end them.</summary>
+	[GeneratedRegex("""
+		"(?:[^"\\]|\\.)*"|[^\s"]+
+		""")]
+	private static partial Regex Words();
+
+	[GeneratedRegex(@"\\(.)")]
+	private static partial Regex Escaped();
 }

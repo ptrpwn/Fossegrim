@@ -1,6 +1,6 @@
 # Installing Fossegrim
 
-Fossegrim runs on Linux with systemd, on x64 and arm64. A small machine is enough; the server needs about 250 MB of memory.
+Fossegrim runs on Linux with systemd, on x64 and arm64. A small machine with 2 GB of memory is enough: the server needs about 200 MB while it plays. Each link it looks up takes about 440 MB more for some seconds, and there are never more than three at a time.
 
 ## Install
 
@@ -36,7 +36,7 @@ If you would rather install ffmpeg and Deno yourself, run `sudo ./fossegrim-serv
 
 ## Options
 
-They go to `install.sh` or to `install-service`, and can be changed by running it again:
+They go to `install.sh` or to `install-service`:
 
 | Option | |
 | --- | --- |
@@ -45,7 +45,7 @@ They go to `install.sh` or to `install-service`, and can be changed by running i
 | `--certificate <file>`, `--certificate-key <file>` | HTTPS with this certificate, such as `fullchain.pem` and `privkey.pem` of certbot |
 | `--data-dir <path>` | Where the server keeps everything. Default: `/var/lib/fossegrim` |
 
-Running it again without options goes back to the defaults.
+Running it again without options keeps the ones from before, so an update needs none. To change them, run it again with all the options you want: those you leave out go back to their defaults.
 
 The firewall has to allow the port, for example with `sudo ufw allow 5480/tcp`.
 
@@ -83,7 +83,7 @@ The proxy has to run on the same machine and to send `X-Forwarded-For` and `X-Fo
 
 **With a VPN** such as WireGuard, nothing but the VPN is open to the internet.
 
-After five failed attempts an address has to wait a minute. The log names it, for tools such as fail2ban: `Failed login from 203.0.113.5`. Choose a long password, or keep the random one.
+After five failed attempts an address has to wait a minute, and when many addresses guess at the same time, all of them have to. A browser that has signed in before is not affected by that, so nobody can lock you out. The log names the address, for tools such as fail2ban: `Failed login from 203.0.113.5`. Choose a long password, or keep the random one.
 
 ## Every day
 
@@ -94,7 +94,7 @@ After five failed attempts an address has to wait a minute. The log names it, fo
 | Restart it | `sudo systemctl restart fossegrim` |
 | Set a new password | `sudo fossegrim-server set-password` |
 | Set the password of the operator | `sudo fossegrim-server set-password --operator`, or in the settings |
-| Update | Unpack the new download and run `sudo ./install.sh` with the same options as before |
+| Update | Unpack the new download and run `sudo ./install.sh`. Options, settings and playlists stay |
 | Back up | Stop the service and copy `/var/lib/fossegrim` |
 
 The music goes on where it was after a restart.
@@ -111,15 +111,16 @@ The original Fossegrim 0.13 uses the same names and folders, so this version rep
    sudo cp -a /opt/fossegrim /opt/fossegrim.before-1.0
    ```
 
-2. Run `sudo ./install.sh`. It prints the password.
+2. Run `sudo ./install.sh --listen 0.0.0.0:5480`, or with other [options](#options). It prints the password.
 
-The bots keep their settings, their identity on the TeamSpeak server, their playlist and their history. The paired devices are gone, and the app no longer connects. The port changes from 5443 to 5480, unless you give `--listen`.
+The bots keep their settings, their identity on the TeamSpeak server, their playlist and their history. The paired devices are gone, and the app no longer connects.
 
 ## When something does not work
 
 - **The service does not start.** `journalctl -u fossegrim` says why, usually because another program has the port.
 - **The web interface cannot be reached.** Check the firewall, and `--listen`.
 - **A track is skipped: "The audio could not be read."** YouTube gave an address that does not work from your server. One cause is a server with a broken IPv6: the line `precedence ::ffff:0:0/96  100` in `/etc/gai.conf` makes it use IPv4 first. Restart the service after that.
+- **"Nothing can be played right now, so I stopped."** Three tracks in a row did not play for a reason that is not theirs, such as YouTube turning the server away. The playlist stays as it is, and `!play` tries again.
 - **Nothing can be found or played any more.** YouTube changes often. Look at the settings whether yt-dlp and Deno are there and not too old.
 
 ## Remove it

@@ -263,6 +263,40 @@ public sealed class YoutubeSourceTests
 		Assert.Equal(new MediaFailure(MediaProblem.Unavailable, "This video is unavailable"), MediaFailure.Of(error));
 	}
 
+	/// <summary>
+	/// The bot stops when nothing can be played at all, but only skips a video that is private, for example. So it has to know
+	/// which of the two it is. Without the advice for those who run yt-dlp by hand, which nobody in a chat can follow.
+	/// </summary>
+	[Theory]
+	[InlineData(MediaProblem.Blocked, "Sign in to confirm you’re not a bot.",
+		" Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ  for how to")]
+	[InlineData(MediaProblem.Blocked, "This content isn't available, try again later. The current session has been rate-limited by YouTube for up to an hour.",
+		" It is recommended to use `-t sleep` to add a delay between video requests to avoid exceeding the rate limit.")]
+	[InlineData(MediaProblem.Blocked, "Unable to download API page: HTTP Error 429: Too Many Requests", " (caused by <HTTPError 429: Too Many Requests>)")]
+	[InlineData(MediaProblem.Blocked, "Unable to download webpage: HTTP Error 403: Forbidden", " (caused by <HTTPError 403: Forbidden>)")]
+	[InlineData(MediaProblem.Unreachable, "Unable to download API page: HTTP Error 503: Service Unavailable", " (caused by <HTTPError 503: Service Unavailable>)")]
+	[InlineData(MediaProblem.Unreachable, "Unable to download API page: ('Unable to connect to proxy', NewConnectionError(\"[Errno 111] Connection refused\"))",
+		" (caused by ProxyError('(\\'Unable to connect to proxy\\', NewConnectionError(\"[Errno 111] Connection refused\"))'))")]
+	[InlineData(MediaProblem.ToolFailed, "Requested format is not available.", " Use --list-formats for a list of available formats")]
+	[InlineData(MediaProblem.ToolFailed, "Failed to extract any player response",
+		"; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q=  , filling out the appropriate issue template.")]
+	[InlineData(MediaProblem.Unavailable, "Unable to download API page: HTTP Error 404: Not Found", " (caused by <HTTPError 404: Not Found>)")]
+	[InlineData(MediaProblem.Unavailable, "Unable to download API page: HTTP Error 400: Bad Request", " (caused by <HTTPError 400: Bad Request>)")]
+	[InlineData(MediaProblem.Unavailable, "YouTube said: The playlist does not exist.", "")]
+	[InlineData(MediaProblem.Unavailable, "Private video. If the owner of this video has granted you access, please sign in.",
+		" Use --cookies-from-browser or --cookies for the authentication.")]
+	[InlineData(MediaProblem.Unavailable, "Sign in to confirm your age. This video may be inappropriate for some users.",
+		" Use --cookies-from-browser or --cookies for the authentication.")]
+	public async Task ErrorSaysWhetherOnlyThisVideoIsConcerned(MediaProblem problem, string words, string advice)
+	{
+		runner.AnswerWith("", exitCode: 1, recordedError: $"ERROR: [youtube] jNQXAC9IVRw: {words}{advice}");
+
+		var error = await Assert.ThrowsAsync<MediaException>(() => source.ResolveAsync(Zoo, 1, TestContext.Current.CancellationToken));
+
+		Assert.Equal(new MediaFailure(problem, words), MediaFailure.Of(error));
+		Assert.Equal(problem == MediaProblem.Unavailable, MediaFailure.Of(error).IsOfTheTrack);
+	}
+
 	[Fact]
 	public async Task YtDlpIsGivenTheCheckedDenoAsItsJavaScriptRuntime()
 	{

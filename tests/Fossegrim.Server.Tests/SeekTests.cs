@@ -95,6 +95,81 @@ public sealed class SeekTests : PlayerTest
 		Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 	}
 
+	/// <summary>The duration is rounded, so there may be no audio in the last second at all.</summary>
+	[Theory]
+	[InlineData(18)]
+	[InlineData(19)]
+	public async Task EndOfTheTrackIsTheStartOfTheNextOne(int seconds)
+	{
+		var (server, bot) = await StartWithBot();
+		var audio = server.Voice.Connection.FakeAudio;
+		var item = await Playing(server, bot);
+		var next = await Queued(server, bot, Next, "Never Gonna Give You Up");
+
+		using (var response = await Seek(bot, item, TimeSpan.FromSeconds(seconds)))
+			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+		await audio.NextPlayed();
+		var state = await bot.State();
+		Assert.Equal((next, TimeSpan.Zero), (state.Player.Current?.Id, state.Player.Position));
+		Assert.Equal(item, state.Played[^1].Id);
+		Assert.Empty(server.Voice.Connection.SentChats);
+	}
+
+	[Fact]
+	public async Task EndOfATrackThatRepeatsIsItsStart()
+	{
+		var (server, bot) = await StartWithBot();
+		var item = await Playing(server, bot);
+		await server.Media.NextOpened();
+		using (await bot.Repeat("one"))
+		{
+		}
+
+		using (await Seek(bot, item, TimeSpan.FromSeconds(19)))
+			Assert.Equal(TimeSpan.Zero, (await server.Media.NextOpened()).Start);
+
+		Assert.Equal(item, (await bot.State()).Player.Current?.Id);
+	}
+
+	[Fact]
+	public async Task TrackThatIsPausedAtItsEndGoesOnWithTheNextOne()
+	{
+		var (server, bot) = await StartWithBot();
+		var audio = server.Voice.Connection.FakeAudio;
+		var item = await Playing(server, bot);
+		var next = await Queued(server, bot, Next, "Never Gonna Give You Up");
+		using (await bot.Player("pause"))
+		{
+		}
+		using (await Seek(bot, item, TimeSpan.FromSeconds(19)))
+			Assert.Equal((PlayerState.Paused, item), ((await bot.State()).Player.State, (await bot.State()).Player.Current?.Id));
+
+		using (await bot.Player("resume"))
+			await audio.NextPlayed();
+
+		Assert.Equal(next, (await bot.State()).Player.Current?.Id);
+	}
+
+	/// <summary>Some videos have less audio than picture. Behind its end there is nothing to skip and nothing to complain about.</summary>
+	[Fact]
+	public async Task TrackWithoutAudioShortlyBeforeItsEndHasEnded()
+	{
+		var (server, bot) = await StartWithBot();
+		var audio = server.Voice.Connection.FakeAudio;
+		var item = await Playing(server, bot);
+		var next = await Queued(server, bot, Next, "Never Gonna Give You Up");
+		server.Media.AudioEnd = TimeSpan.FromSeconds(12);
+
+		using (await Seek(bot, item, TimeSpan.FromSeconds(15)))
+			await audio.NextPlayed();
+
+		var state = await bot.State();
+		Assert.Equal(next, state.Player.Current?.Id);
+		Assert.Equal(item, state.Played[^1].Id);
+		await WroteNothing(server);
+	}
+
 	private static Task<HttpResponseMessage> Seek(BotClient bot, Guid item, TimeSpan position) =>
 		bot.Put("player/position", new { currentItemId = item, position });
 }

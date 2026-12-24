@@ -17,7 +17,10 @@ public sealed class ToolTests : BotTest
 
 	private static readonly byte[] Program = Encoding.UTF8.GetBytes($"#!/bin/sh\necho {Version}\n");
 
-	private string ManagedFile => Path.Combine(DataDirectory, "tools", "yt-dlp");
+	private string ToolFolder => Path.Combine(DataDirectory, "tools");
+
+	/// <summary>The server's own copy of the version that GitHub has.</summary>
+	private string ManagedFile => ManagedFileOf(Version);
 
 	/// <summary>A path that is absolute on this machine, as the server requires of one the Owner sets.</summary>
 	private static string AbsolutePath(params string[] parts) => Path.Combine([Path.GetPathRoot(Path.GetTempPath())!, .. parts]);
@@ -49,7 +52,7 @@ public sealed class ToolTests : BotTest
 				checking.Wait(TimeSpan.FromSeconds(30));
 				return new ProcessResult(0, Ffmpeg, "");
 			});
-			server.Tools.InstallAt(ManagedFile, request => request.Arguments.Contains("--version")
+			server.Tools.InstallAt(ToolFolder, request => request.Arguments.Contains("--version")
 				? AnswersWithItsVersion(request)
 				: new ProcessResult(0, $$"""{"title":"Me at the zoo","duration":19,"webpage_url":"{{Zoo}}","url":"https://example.org/audio"}""", ""));
 		});
@@ -86,7 +89,7 @@ public sealed class ToolTests : BotTest
 		var server = StartServer(prepare: server =>
 		{
 			server.Tools.GitHub.Release(Version, Program);
-			server.Tools.InstallAt(ManagedFile, AnswersWithItsVersion);
+			server.Tools.InstallAt(ToolFolder, AnswersWithItsVersion);
 			server.Tools.Install("ffmpeg", Ffmpeg);
 			server.Tools.Install("deno", Deno);
 		});
@@ -105,7 +108,7 @@ public sealed class ToolTests : BotTest
 		var server = StartServer(prepare: server =>
 		{
 			server.Tools.GitHub.Release(Version, Program, FakeGitHub.RecordedChecksums);
-			server.Tools.InstallAt(ManagedFile, AnswersWithItsVersion);
+			server.Tools.InstallAt(ToolFolder, AnswersWithItsVersion);
 		});
 
 		var status = await server.CheckedStatus();
@@ -118,7 +121,7 @@ public sealed class ToolTests : BotTest
 	[Fact]
 	public async Task UpdatesAreCheckedAgainADayLater()
 	{
-		var server = StartServer(prepare: server => server.Tools.InstallAt(ManagedFile, AnswersWithItsVersion));
+		var server = StartServer(prepare: server => server.Tools.InstallAt(ToolFolder, AnswersWithItsVersion));
 		await server.CheckedStatus();
 		server.Tools.GitHub.Release(Version, Program);
 
@@ -224,12 +227,13 @@ public sealed class ToolTests : BotTest
 	public async Task YtDlpThatIsTooOldGivesANotificationAndAStatusAndIsUpdated()
 	{
 		var tooOld = Recorded("too-old.stderr.txt");
-		Directory.CreateDirectory(Path.GetDirectoryName(ManagedFile)!);
-		await File.WriteAllTextAsync(ManagedFile, "#!/bin/sh\necho 2026.10.26\n", TestContext.Current.CancellationToken);
+		var old = ManagedFileOf("2026.10.26");
+		Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+		await File.WriteAllTextAsync(old, "#!/bin/sh\necho 2026.10.26\n", TestContext.Current.CancellationToken);
 		var server = StartServer(realMedia: true, prepare: server =>
 		{
 			server.Tools.GitHub.Release("2026.10.26", Program);
-			server.Tools.InstallAt(ManagedFile, request => request.Arguments.Contains("--version")
+			server.Tools.InstallAt(ToolFolder, request => request.Arguments.Contains("--version")
 				? AnswersWithItsVersion(request)
 				: new ProcessResult(1, "", tooOld));
 		});
@@ -282,6 +286,8 @@ public sealed class ToolTests : BotTest
 		Assert.Equal(new ToolStatus(ToolState.Found, "9.1"), tools!.Ffmpeg);
 		Assert.Equal(new ToolStatus(ToolState.Found, "9.1"), (await server.Status()).Tools.Ffmpeg);
 	}
+
+	private string ManagedFileOf(string version) => Path.Combine(ToolFolder, $"yt-dlp-{version}", FakeGitHub.Program);
 
 	/// <summary>The fake copy prints the version that its file names, as the real program would.</summary>
 	private static ProcessResult AnswersWithItsVersion(ProcessRequest request) => File.Exists(request.FileName)

@@ -58,6 +58,29 @@ public sealed class BrokenStreamTests : PlayerTest
 		Assert.Equal(second, (await bot.State()).Player.Current?.Id);
 	}
 
+	/// <summary>In a mix or a live stream of many hours, the connection breaks more than once.</summary>
+	[Fact]
+	public async Task LongMixGoesOnAfterEveryBreak()
+	{
+		var (server, bot) = await StartWithBot();
+		var audio = server.Voice.Connection.FakeAudio;
+		var item = await Playing(server, bot, Zoo, "Ten hours at the zoo", TimeSpan.FromHours(10));
+		await server.Media.NextOpened();
+		for (var hour = 1; hour <= 5; hour++)
+		{
+			audio.Progress(TimeSpan.FromHours(1));
+			await bot.Has(state => state.Player.Position == TimeSpan.FromHours(hour), "an hour further on");
+
+			audio.End(TrackEndReason.Error);
+
+			Assert.Equal(TimeSpan.FromHours(hour), (await server.Media.NextOpened()).Start);
+			await audio.NextPlayed();
+			audio.Start();
+			Assert.Equal(item, (await bot.Plays(PlayerState.Playing)).Player.Current?.Id);
+		}
+		Assert.Empty(server.Voice.Connection.SentChats);
+	}
+
 	[Fact]
 	public async Task StreamThatCannotBeOpenedIsSkippedWithAMessage()
 	{
@@ -100,14 +123,13 @@ public sealed class BrokenStreamTests : PlayerTest
 		await connection.FakeAudio.NextPlayed();
 		connection.FakeAudio.Start();
 		await bot.Plays(PlayerState.Playing);
-		Assert.Equal([new SentChat(ChatTarget.Channel.Instance, "Skipped Broken 1: The video is private.")], connection.SentChats);
+		Assert.Equal(new SentChat(ChatTarget.Channel.Instance, "Skipped Broken 1: The video is private."), await connection.NextChat());
 
-		// Once something has played, it is news again.
+		// Once something has played, it is news again, and the next thing that the channel reads.
 		server.Media.BreakStream("https://youtu.be/broken6", "The video is private.");
 		await Queued(server, bot, "https://youtu.be/broken6", "Broken 6");
 		connection.FakeAudio.End();
 		await bot.Plays(PlayerState.Idle);
-		Assert.Equal("Skipped Broken 1: The video is private.", (await connection.NextChat()).Text);
 		Assert.Equal("Skipped Broken 6: The video is private.", (await connection.NextChat()).Text);
 	}
 }
