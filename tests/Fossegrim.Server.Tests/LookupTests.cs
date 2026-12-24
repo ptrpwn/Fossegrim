@@ -118,12 +118,16 @@ public sealed class LookupTests : PlayerTest
 	/// <summary>Adds links that are found once their source is completed.</summary>
 	private static async Task<TaskCompletionSource[]> AddHeld(InMemoryServer server, BotClient bot, int count)
 	{
+		var askedBefore = server.Media.Resolved.Count;
 		var held = new TaskCompletionSource[count];
 		for (var number = 1; number <= count; number++)
 		{
 			held[number - 1] = server.Media.Hold(LinkOf(number), $"Track {number}", TimeSpan.FromSeconds(100));
 			using var response = await bot.Enqueue(LinkOf(number));
 			response.EnsureSuccessStatusCode();
+			// The second one does not have to wait either, and could be faster.
+			if (number == 1)
+				await Asked(server, askedBefore + 1);
 		}
 		return held;
 	}
